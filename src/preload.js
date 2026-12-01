@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('todoAPI', {
   },
   onFlush: (callback) => ipcRenderer.on('app:flush', () => callback()),
   onTrayAction: (callback) => ipcRenderer.on('tray:toggle-mini', () => callback('toggle-mini')),
+  onTrayTask: (callback) => ipcRenderer.on('tray:open-task', (_event, payload) => callback(payload)),
+  updateTray: (payload) => ipcRenderer.send('tray:update', payload),
   getAutoStart: () => ipcRenderer.invoke('settings:get-autostart'),
   setAutoStart: (enable) => ipcRenderer.invoke('settings:set-autostart', enable),
   pickFolder: () => ipcRenderer.invoke('dialog:pick-folder'),

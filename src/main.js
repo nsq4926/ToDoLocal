@@ -84,6 +84,8 @@ let tray = null;
 let DATA_FILE = null;
 let isQuitting = false;
 let trayHintShown = false;
+// 托盘顶部展示的重要任务（由渲染层推送：{ view, label, tasks:[{id,title}] }，最多 5 项）。
+let trayTasks = { view: 'upcoming', label: '即将到期', tasks: [] };
 
 /** 运行期日志：与启动痕迹写同一个文件；数据文件尚未确定时退回临时目录。 */
 function logLine(message) {
@@ -205,6 +207,14 @@ function showWindow() {
   win.focus();
 }
 
+/** 向渲染进程发送消息；页面尚未加载完成时排队到 did-finish-load，避免丢消息。 */
+function sendToRenderer(channel, payload) {
+  if (!win || win.isDestroyed()) return;
+  const wc = win.webContents;
+  if (wc.isLoading()) wc.once('did-finish-load', () => { if (win && !win.isDestroyed()) wc.send(channel, payload); });
+  else wc.send(channel, payload);
+}
+
 function toggleWindow() {
   if (!win || win.isDestroyed()) return;
   if (win.isVisible()) win.hide();
@@ -277,23 +287,62 @@ function promoteTrayIcon() {
   }
 }
 
+/** 托盘项标签：按“东亚显示宽度”截断并用全角/半角空格补齐，保证中英混排菜单宽度固定；
+    用码点遍历，避免切断 emoji 等代理对。width 以“全角列”为单位（CJK=1，半角=0.5）。 */
+function dispUnits(s) {
+  return [...s].reduce((n, ch) => {
+    const code = ch.codePointAt(0);
+    const wide = code > 0xFFFF
+      || (code >= 0x1100 && code <= 0x115F) || (code >= 0x2E80 && code <= 0xA4CF)
+      || (code >= 0xAC00 && code <= 0xD7A3) || (code >= 0xF900 && code <= 0xFAFF)
+      || (code >= 0xFE30 && code <= 0xFE4F) || (code >= 0xFF00 && code <= 0xFF60)
+      || (code >= 0xFFE0 && code <= 0xFFE6);
+    return n + (wide ? 1 : 0.5);
+  }, 0);
+}
+function trayLabel(text, width) {
+  let chars = [...String(text == null ? '' : text).replace(/\s+/g, ' ').trim()];
+  if (dispUnits(chars.join('')) > width) {
+    while (chars.length && dispUnits(chars.join('') + '…') > width) chars.pop();
+    chars.push('…');
+  }
+  let out = chars.join('');
+  let pad = width - dispUnits(out);
+  while (pad >= 1) { out += '\u3000'; pad -= 1; }
+  if (pad >= 0.5) out += '\u2007';
+  return out;
+}
+
 function refreshTrayMenu() {
   if (!tray) return;
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '显示 / 隐藏主窗口', click: toggleWindow },
-    {
-      label: '在任务栏显示托盘图标…',
-      click: () => { shell.openExternal('ms-settings:taskbar').catch(() => {}); },
-    },
-    { label: '切换到小面板', click: () => { if (win && !win.isDestroyed()) win.webContents.send('tray:toggle-mini'); showWindow(); } },
-    { type: 'separator' },
-    {
-      label: '开机自启', type: 'checkbox', checked: Boolean(app.getLoginItemSettings().openAtLogin),
-      click: (item) => { setAutoStart(item.checked); refreshTrayMenu(); },
-    },
-    { type: 'separator' },
-    { label: '退出', click: () => { isQuitting = true; app.quit(); } },
-  ]));
+  const label = (trayTasks && trayTasks.label) || '即将到期';
+  const list = (trayTasks && trayTasks.tasks) || [];
+  const items = [];
+  // 顶部：选定的重要清单（即将到期 / 已计划 / 今日完成），按截止日期取前 5 项。
+  const total = (trayTasks && typeof trayTasks.total === 'number') ? trayTasks.total : list.length;
+  items.push({ label: trayLabel(total ? `${label} · 共 ${total} 项` : label, 22), enabled: false });
+  if (!list.length) {
+    items.push({ label: trayLabel('（暂无任务）', 22), enabled: false });
+  } else {
+    list.slice(0, 5).forEach((t) => {
+      items.push({
+        label: trayLabel(t.title, 24),
+        click: () => {
+          showWindow();
+          sendToRenderer('tray:open-task', { id: t.id, view: (trayTasks && trayTasks.view) || 'upcoming' });
+        },
+      });
+    });
+  }
+  items.push({ type: 'separator' });
+  items.push({ label: '切换到小面板', click: () => { showWindow(); sendToRenderer('tray:toggle-mini'); } });
+  items.push({
+    label: '开机自启', type: 'checkbox', checked: Boolean(app.getLoginItemSettings().openAtLogin),
+    click: (item) => { setAutoStart(item.checked); refreshTrayMenu(); },
+  });
+  items.push({ type: 'separator' });
+  items.push({ label: '退出', click: () => { isQuitting = true; app.quit(); } });
+  tray.setContextMenu(Menu.buildFromTemplate(items));
 }
 
 function createWindow() {
@@ -630,6 +679,13 @@ if (!lockAcquired && otherInstancePid) {
     ipcMain.handle('win:isMaximized', () => (win ? win.isMaximized() : false));
     // 渲染层的诊断日志（拖放、导出等），写到同一个 launch.log，方便排查。
     ipcMain.on('app:log', (_event, message) => logLine(`[ui] ${message}`));
+    // 渲染层推送托盘顶部要展示的重要任务（设置中可切换来源），主进程据此重建托盘菜单。
+    ipcMain.on('tray:update', (_event, payload) => {
+      if (payload && Array.isArray(payload.tasks)) {
+        trayTasks = { view: payload.view || 'upcoming', label: payload.label || '即将到期', tasks: payload.tasks.slice(0, 5) };
+        refreshTrayMenu();
+      }
+    });
     // 只允许打开 http(s) 链接（关于页的 GitHub 地址），其它一律忽略。
     ipcMain.handle('shell:open-external', async (_event, url) => {
       const target = String(url || '');
