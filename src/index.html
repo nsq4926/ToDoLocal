@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>To Do · 本地版</title>
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -99,6 +100,7 @@
         <input id="newListName" type="text" placeholder="列表名称" maxlength="40">
         <div class="nle-colors" id="nleColors"></div>
         <div class="nle-actions">
+          <button class="btn danger hidden" id="nleDelete" style="margin-right:auto">删除列表</button>
           <button class="btn ghost" id="nleCancel">取消</button>
           <button class="btn primary" id="nleCreate">创建列表</button>
         </div>
@@ -179,6 +181,7 @@
       <div class="mini-add">
         <svg class="ic ic-16"><use href="#i-plus"/></svg>
         <input id="miniAddInput" type="text" placeholder="添加任务" autocomplete="off" spellcheck="false" maxlength="300">
+        <button id="miniAddDue" class="mini-add-due" title="设置截止日期"><svg class="ic ic-14"><use href="#i-calendar"/></svg></button>
         <button id="miniAddBtn" title="添加任务">添加</button>
       </div>
       <div class="mini-list" id="miniList"></div>
@@ -200,6 +203,16 @@
       <button class="btn ghost" id="modalCancel">取消</button>
       <button class="btn danger" id="modalOk">确定</button>
     </div>
+  </div>
+</div>
+
+<div class="settings-mask hidden" id="settingsMask">
+  <div class="settings-dialog">
+    <div class="settings-head">
+      <span>设置</span>
+      <button class="icon-btn" data-act="settings-close" title="关闭"><svg class="ic ic-16"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="settings-body" id="settingsBody"></div>
   </div>
 </div>
 
