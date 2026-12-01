@@ -1610,6 +1610,89 @@ function defaultRemindFor(due, time) {
   return new Date(base - Math.max(1, Number(r.n) || 1) * unitMs(r.unit || 'day')).toISOString();
 }
 
+/* ============================ 统一控件：自定义下拉菜单 / 数字步进 ============================ */
+/* 保留原生 <select>（值 / change 语义不变），只拦截其原生弹层，改用自绘菜单；
+   数字输入在右侧自绘上下箭头，点击上/下半区步进。 */
+let neuMenuEl = null;
+let neuMenuSel = null;
+function ensureNeuMenu() {
+  if (neuMenuEl && document.body.contains(neuMenuEl)) return neuMenuEl;
+  neuMenuEl = document.createElement('div');
+  neuMenuEl.className = 'neu-menu hidden';
+  document.body.appendChild(neuMenuEl);
+  neuMenuEl.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+  neuMenuEl.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const item = e.target.closest('.neu-menu-item');
+    if (item) chooseNeuOption(item.dataset.value);
+  });
+  return neuMenuEl;
+}
+function closeNeuMenu() {
+  if (neuMenuEl) neuMenuEl.classList.add('hidden');
+  neuMenuSel = null;
+}
+function openNeuMenu(sel) {
+  if (!sel || sel.disabled) return;
+  const menu = ensureNeuMenu();
+  neuMenuSel = sel;
+  menu.innerHTML = Array.from(sel.options).map((o) =>
+    `<div class="neu-menu-item${o.selected ? ' sel' : ''}" data-value="${esc(o.value)}">${esc(o.textContent)}</div>`).join('');
+  menu.classList.remove('hidden');
+  const r = sel.getBoundingClientRect();
+  const mw = Math.max(r.width, 132);
+  menu.style.width = mw + 'px';
+  menu.style.left = Math.min(r.left, Math.max(8, window.innerWidth - mw - 8)) + 'px';
+  const mh = menu.offsetHeight || 180;
+  let top = r.bottom + 4;
+  if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 4);
+  menu.style.top = top + 'px';
+}
+function chooseNeuOption(val) {
+  const sel = neuMenuSel; closeNeuMenu();
+  if (!sel) return;
+  sel.value = val;
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function initCustomControls() {
+  ensureNeuMenu();
+  // 下拉：拦截原生弹层，改用自定义菜单（事件委托，兼容动态重渲染）
+  document.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.neu-menu')) return;
+    const sel = e.target.closest('select');
+    if (sel) {
+      e.preventDefault(); e.stopPropagation();
+      if (neuMenuSel === sel && neuMenuEl && !neuMenuEl.classList.contains('hidden')) closeNeuMenu();
+      else openNeuMenu(sel);
+      return;
+    }
+    closeNeuMenu();
+  }, true);
+  // 阻止对 select 的点击触发全局动作（值通过自定义 change 生效）
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('select')) e.stopPropagation();
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNeuMenu(); });
+  window.addEventListener('resize', closeNeuMenu);
+  // 数字输入：点击右侧上/下半区步进
+  document.addEventListener('mousedown', (e) => {
+    const num = e.target.closest('input[type="number"]');
+    if (!num) return;
+    const r = num.getBoundingClientRect();
+    if ((e.clientX - r.left) < r.width - 20) return;
+    e.preventDefault(); e.stopPropagation();
+    const dir = (e.clientY - r.top) < r.height / 2 ? 1 : -1;
+    const step = Number(num.step) || 1;
+    let v = Number(num.value); if (!Number.isFinite(v)) v = Number(num.min) || 0;
+    v += dir * step;
+    if (num.min !== '' && v < Number(num.min)) v = Number(num.min);
+    if (num.max !== '' && v > Number(num.max)) v = Number(num.max);
+    num.value = String(v);
+    num.dispatchEvent(new Event('input', { bubbles: true }));
+    num.dispatchEvent(new Event('change', { bubbles: true }));
+  }, true);
+}
+
 function bindEvents() {
   // 统一的点击委托
   document.addEventListener('click', async (e) => {
@@ -2423,6 +2506,7 @@ async function boot() {
   miniMode = !!state.settings.miniMode;
   applyMiniMode();
   bindEvents();
+  initCustomControls();
   animateListOnce = true;
   renderAll();
   // 提权检测会起一个同步子进程，放到界面显示之后再探测，避免拖慢冷启动。
