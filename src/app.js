@@ -2060,6 +2060,15 @@ function bindEvents() {
     $('btnSidebar').title = collapsed ? '展开侧边栏' : '折叠侧边栏';
     state.settings.collapsed = collapsed; persist();
   });
+  // 侧栏折叠态下，点击搜索区域先展开侧栏并聚焦搜索框
+  const searchWrapEl = document.querySelector('.search-wrap');
+  if (searchWrapEl) searchWrapEl.addEventListener('click', () => {
+    if (!$('appShell').classList.contains('collapsed')) return;
+    $('appShell').classList.remove('collapsed');
+    $('btnSidebar').title = '折叠侧边栏';
+    state.settings.collapsed = false; persist();
+    setTimeout(() => $('searchInput').focus(), 60);
+  });
   $('btnMini').addEventListener('click', () => setMiniMode(true));
   $('btnMin').addEventListener('click', () => API.win('min'));
   $('btnMax').addEventListener('click', () => API.win('max'));

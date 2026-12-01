@@ -726,3 +726,76 @@ body { font-family: var(--font-body); color: var(--text); background: var(--main
 .ao-chip:hover, .ao-chip.sel { border: 0; color: var(--primary); background: var(--accent-soft); box-shadow: var(--shadow-inset-sm); }
 .ed-step { border: 0; background: var(--card); box-shadow: var(--shadow-raised-xs); border-radius: var(--r-sm); }
 .ed-step:hover { box-shadow: var(--shadow-inset-sm); }
+
+/* ============ v1.5 · 按标注修正 ============ */
+
+/* ① 搜索框与下方导航控件同一种尺寸/对齐（原先 34px 高、左右 14px 边距，与导航不一致） */
+.search-wrap { margin: 8px 8px 10px; height: 38px; }
+
+/* ② 标题栏按钮悬停时不显示圆角 → 给按钮本身圆角，悬停高光才是圆角 */
+.tb-btn { border-radius: var(--r-sm); }
+.tb-close { border-radius: var(--r-sm); }
+
+/* ③ 侧栏折叠态：搜索按钮做成与下方导航图标一致的尺寸，点击可展开侧栏 */
+.app-shell.collapsed .search-wrap {
+  margin: 8px 8px 10px; height: 38px; padding: 0;
+  background: transparent; box-shadow: none;
+  justify-content: center; cursor: pointer;
+}
+.app-shell.collapsed .search-wrap:hover { background: var(--nav-hover); box-shadow: var(--shadow-raised-xs); }
+.app-shell.collapsed .search-wrap .search-icon { width: 18px; height: 18px; }
+
+/* ④ 所有下拉菜单统一为凹陷控件 + 自绘箭头（原生 select 外观另画） */
+.st-select, .ed-unit, select.ao-time, .d-editor select {
+  -webkit-appearance: none; appearance: none;
+  background-color: var(--input-bg);
+  color: var(--text);
+  border: 0;
+  box-shadow: var(--shadow-inset-sm);
+  border-radius: var(--r-sm);
+  padding-right: 26px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23556072' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px 12px;
+}
+html[data-theme="dark"] .st-select, html[data-theme="dark"] .ed-unit,
+html[data-theme="dark"] select.ao-time, html[data-theme="dark"] .d-editor select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23B7BFCC' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+}
+.st-select:focus, .ed-unit:focus, select.ao-time:focus, .d-editor select:focus {
+  box-shadow: var(--shadow-inset-sm), 0 0 0 2px var(--accent-soft);
+}
+/* 下拉展开的选项列表文字用深色，保证可读 */
+.st-select option, .ed-unit option, select.ao-time option, .d-editor select option { color: #2D3440; background: #ffffff; }
+
+/* ⑤ 数字调节控件：去掉原生上下箭头的白色背景，保持凹陷一致 */
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+/* 时间/日期原生图标调淡，融入控件 */
+input[type="time"]::-webkit-calendar-picker-indicator,
+input[type="date"]::-webkit-calendar-picker-indicator { opacity: .5; cursor: pointer; }
+html[data-theme="dark"] input[type="time"]::-webkit-calendar-picker-indicator,
+html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); opacity: .6; }
+
+/* ⑥ 任务区不垫白底，完全融进同色底，只靠柔光分层 */
+.task-scroll, .task-list, .main-inner { background: transparent; }
+
+/* ⑦ 截止/提醒小面板：标签不折断，面板略加宽以容纳数字与时间控件 */
+.ed-pop { min-width: 300px; }
+.ed-lbl { white-space: nowrap; flex: none; }
+.ed-row { flex-wrap: nowrap; }
+
+/* ⑧ 悬停反馈：标题栏 / 图标按钮悬停时给可见的圆角浅底（与底同色时仅靠阴影不明显） */
+.tb-btn:hover {
+  background: var(--nav-hover);
+  box-shadow: var(--shadow-raised-xs);
+  border-radius: var(--r-sm);
+}
+.tool-btn:hover, .icon-btn:hover, .add-tool:hover, .footer-link:hover,
+.search-clear:hover, .mini-tb:hover, .add-plus:hover {
+  background: var(--nav-hover);
+  box-shadow: var(--shadow-raised-xs);
+}
+.tb-close:hover, .mini-close:hover { background: #E11D48; color: #fff; box-shadow: none; }
