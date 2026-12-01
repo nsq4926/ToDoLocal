@@ -829,3 +829,57 @@ html[data-theme="dark"] input[type="number"] {
 .mini-page { padding: 16px 20px 0; }
 /* 深色主题：危险按钮为浅粉底，文字改深色保证可读 */
 html[data-theme="dark"] .btn.danger { color: #2A1416; }
+
+/* ============ v1.7 · 截止/提醒编辑器（自定义日历 + 时分下拉，统一布局） ============ */
+.ed-pop.ed-due { width: 286px; min-width: 0; }
+.ed-pop.ed-remind { width: 224px; min-width: 0; }
+/* 快选胶囊 */
+.de-quick { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.de-chip { height: 28px; padding: 0 10px; border-radius: var(--r-sm); background: var(--card); box-shadow: var(--shadow-raised-xs); font-size: 12.5px; color: var(--text); }
+.de-chip:hover { box-shadow: var(--shadow-inset-sm); }
+.de-chip.de-del { color: var(--danger); margin-left: auto; }
+/* 日期按钮 + 时分，同一行；放不下自动换行 */
+.de-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.de-datebtn { height: 30px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; border-radius: var(--r-sm); background: var(--card); box-shadow: var(--shadow-raised-xs); font-size: 13px; color: var(--text); }
+.de-datebtn:hover { box-shadow: var(--shadow-inset-sm); }
+.de-datebtn.on { color: var(--primary); }
+.de-datebtn .ic { color: var(--primary); }
+.de-caret { font-size: 12px; color: var(--text-sub); }
+.ws-empty { opacity: 1; }
+/* 自绘月历 */
+.de-cal { border-top: 1px solid var(--line); padding-top: 8px; margin-bottom: 8px; }
+.de-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.de-cal-nav { width: 26px; height: 26px; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--text); font-size: 14px; }
+.de-cal-nav:hover { background: var(--nav-hover); }
+.de-cal-week, .de-cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.de-cal-week span { text-align: center; font-size: 11.5px; color: var(--text-sub); padding-bottom: 2px; }
+.de-cal-day { height: 28px; border-radius: var(--r-sm); font-size: 12.5px; color: var(--text); display: grid; place-items: center; }
+.de-cal-day.other { visibility: hidden; }
+.de-cal-day:hover { background: var(--nav-hover); }
+.de-cal-day.today { box-shadow: inset 0 0 0 1px var(--line); }
+.de-cal-day.sel { background: var(--primary); color: var(--on-primary); font-weight: 600; }
+/* 时/分 / 提前量：统一高度 30，横排对齐 */
+.de-time { display: flex; align-items: center; gap: 6px; }
+.de-lbl { font-size: 12.5px; color: var(--text-sub); flex: none; }
+.de-colon { color: var(--text-sub); }
+.de-num { width: 58px; height: 30px; border: 0; background: var(--input-bg); box-shadow: var(--shadow-inset-sm); border-radius: var(--r-sm); padding: 0 8px; color: var(--text); font-size: 13px; outline: none; }
+.de-sel { height: 30px; min-width: 54px; font-size: 13px; color: var(--text); }
+.de-hint { font-size: 11.5px; color: var(--text-sub); line-height: 1.5; margin-top: 8px; }
+/* 自绘箭头（下拉） */
+.de-sel {
+  -webkit-appearance: none; appearance: none;
+  background-color: var(--input-bg); border: 0; box-shadow: var(--shadow-inset-sm); border-radius: var(--r-sm);
+  padding-right: 22px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7' viewBox='0 0 12 8' fill='none' stroke='%23556072' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 8px center; background-size: 11px 7px;
+}
+html[data-theme="dark"] .de-sel {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='7' viewBox='0 0 12 8' fill='none' stroke='%23B7BFCC' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2l4 4 4-4'/%3E%3C/svg%3E");
+}
+.de-sel:focus { box-shadow: var(--shadow-inset-sm), 0 0 0 2px var(--accent-soft); }
+/* 详情内联面板：覆盖 .d-editor 里 input/select 的 100% 宽与 34 高，保持整齐 */
+.de-panel { padding: 12px; }
+.de-panel .de-time { display: flex; align-items: center; gap: 6px; }
+.de-panel .de-sel { width: auto; min-width: 54px; height: 30px; }
+.de-panel .de-num { width: 58px; height: 30px; }
+.de-panel .de-quick, .de-panel .de-cal { margin-top: 2px; }

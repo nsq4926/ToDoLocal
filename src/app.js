@@ -140,6 +140,8 @@ let view = 'upcoming';
 let searchText = '';
 let selectedId = null;
 let detailEditor = null;
+let dueView = null;
+let dueCalOpen = false;
 let completedOpen = false;
 let suggestOpen = false;
 let addOpts = { due: null, dueTime: null, remind: null, remindN: 1, remindUnit: 'day', repeat: 'none' };
@@ -483,6 +485,10 @@ function renderDetail() {
     editorHTML = `<div class="d-editor"><select data-act="de-move">
       ${state.lists.map((x) => `<option value="${x.id}" ${t.listId === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}
     </select></div>`;
+  } else if (detailEditor === 'due') {
+    editorHTML = `<div class="d-editor de-panel" data-due-editor>${dueEditorInner(t, true)}</div>`;
+  } else if (detailEditor === 'remind') {
+    editorHTML = `<div class="d-editor de-panel" data-remind-editor>${remindEditorInner(t)}</div>`;
   }
 
   $('detailInner').innerHTML = `
@@ -495,12 +501,12 @@ function renderDetail() {
           <textarea class="d-title-input" id="dTitle" rows="1" spellcheck="false">${esc(t.title)}</textarea>
           <button class="task-star ${t.important ? 'on' : ''}" data-act="d-star" title="重要">${ico(t.important ? 'star-fill' : 'star', 'ic ic-18')}</button>
         </div>
-        <div class="d-row ${t.dueDate ? 'active' : ''}" data-act="edit-due-inline" data-id="${t.id}" data-mode="detail">
+        <div class="d-row ${t.dueDate ? 'active' : ''}" data-act="d-edit" data-field="due">
           <span class="dr-icon">${ico('calendar', 'ic ic-18')}</span>
           <span class="dr-label">${t.dueDate ? '截止日期' : '添加截止日期'}</span>
           ${t.dueDate ? `<span class="dr-value">${esc(dueText(t))}</span>` : ''}</div>
         ${editorHTML && detailEditor === 'due' ? `<div id="editorSlot"></div>` : ''}
-        <div class="d-row ${t.remindAt ? 'active' : ''}" data-act="edit-remind-inline" data-id="${t.id}">
+        <div class="d-row ${t.remindAt ? 'active' : ''}" data-act="d-edit" data-field="remind">
           <span class="dr-icon">${ico('bell', 'ic ic-18')}</span>
           <span class="dr-label">${t.remindAt ? '提醒' : '提醒我'}</span>
           ${t.remindAt ? `<span class="dr-value">${esc(dtLabel(t.remindAt))}</span>` : ''}</div>
@@ -540,7 +546,7 @@ function renderDetail() {
   if (editorHTML) {
     const slot = $('editorSlot');
     if (slot) {
-      const map = { repeat: 'repeat', move: 'move' };
+      const map = { repeat: 'repeat', move: 'move', due: 'due', remind: 'remind' };
       const rows = $('detailInner').querySelectorAll('.d-row');
       let anchor = null;
       for (const r of rows) if (r.dataset.field === map[detailEditor]) anchor = r;
@@ -1039,21 +1045,100 @@ function monthDayOf(s) {
   return new Date().getDate();
 }
 /** 任务行内 / 详情行点击“截止日期”后弹出的小框：明天 / 本月N号 / 不限 + 时间。 */
-function openDueEditor(taskId, anchorEl, mode) {
-  const t = getTask(taskId); if (!t) return;
-  const md = monthDayOf(t.dueDate);
-  let inner;
-  if (mode === 'detail') {
-    // 任务详情：只保留日期行（含日历） + 时间
-    inner = `<div class="ed-row"><span class="ed-lbl">时间</span><input class="ed-time" type="time" value="${t.dueTime || defDueTime()}" data-act="due-time" data-id="${taskId}"></div>
-      <div class="ed-row"><input class="ed-date" type="date" value="${t.dueDate || ''}" data-act="due-date" data-id="${taskId}" title="选择具体日期"></div>`;
-  } else {
-    // 待办标题下：只保留本月N号 + 时间
-    inner = `<div class="ed-row"><span class="ed-lbl">本月</span><input class="ed-num" type="number" min="1" max="31" value="${md}" data-act="due-monthday" data-id="${taskId}"><span class="ed-lbl">号</span>
-      <span class="ed-lbl" style="margin-left:12px">时间</span><input class="ed-time" type="time" value="${t.dueTime || defDueTime()}" data-act="due-time" data-id="${taskId}"></div>`;
+/** 统一的截止日期编辑器：今天/明天/下周 快选 + 自绘月历 + 时/分下拉。无原生弹层。 */
+function ensureDueView(t) {
+  if (dueView) return;
+  if (t && /^\d{4}-\d{2}-\d{2}$/.test(t.dueDate || '')) dueView = { y: +t.dueDate.slice(0, 4), m: +t.dueDate.slice(5, 7) - 1 };
+  else { const d = new Date(); dueView = { y: d.getFullYear(), m: d.getMonth() }; }
+}
+function dueTimePartsOf(t) {
+  const s = (t && t.dueTime) || defDueTime();
+  const a = String(s).split(':');
+  return { h: Number(a[0]) || 0, m: Number(a[1]) || 0 };
+}
+function hourSelHTML(id, sel) {
+  let o = ''; for (let i = 0; i < 24; i++) { const v = pad2(i); o += `<option value="${v}" ${i === sel ? 'selected' : ''}>${v}</option>`; }
+  return `<select class="de-sel de-h" data-act="due-h" data-id="${id}">${o}</select>`;
+}
+function minSelHTML(id, sel) {
+  let s = ''; for (let i = 0; i < 60; i += 5) { const v = pad2(i); s += `<option value="${v}" ${i === sel ? 'selected' : ''}>${v}</option>`; }
+  if (sel % 5 !== 0) s += `<option value="${pad2(sel)}" selected>${pad2(sel)}</option>`;
+  return `<select class="de-sel de-m" data-act="due-m" data-id="${id}">${s}</select>`;
+}
+function dueCalHTML(t) {
+  ensureDueView(t);
+  const y = dueView.y, m = dueView.m, sel = t.dueDate || '', todayStr = today();
+  const start = (new Date(y, m, 1).getDay() + 6) % 7; const dim = new Date(y, m + 1, 0).getDate();
+  let cells = '';
+  for (let i = 0; i < start; i++) cells += '<span class="de-cal-day other"></span>';
+  for (let d = 1; d <= dim; d++) {
+    const ds = `${y}-${pad2(m + 1)}-${pad2(d)}`; const cls = ['de-cal-day'];
+    if (ds === sel) cls.push('sel'); if (ds === todayStr) cls.push('today');
+    cells += `<button type="button" class="${cls.join(' ')}" data-act="due-day" data-id="${t.id}" data-date="${ds}">${d}</button>`;
   }
-  const html = `<div class="ed-pop" data-ed-id="${taskId}"><div class="ed-head">截止日期</div>${inner}</div>`;
-  menuAt(anchorEl, html);
+  const wd = ['一', '二', '三', '四', '五', '六', '日'].map((w) => `<span>${w}</span>`).join('');
+  return `<div class="de-cal">
+    <div class="de-cal-head"><button type="button" class="de-cal-nav" data-act="due-nav" data-id="${t.id}" data-delta="-1">‹</button><span>${y}年 ${m + 1}月</span><button type="button" class="de-cal-nav" data-act="due-nav" data-id="${t.id}" data-delta="1">›</button></div>
+    <div class="de-cal-week">${wd}</div>
+    <div class="de-cal-days">${cells}</div></div>`;
+}
+function dueEditorInner(t, compact) {
+  const { h, m } = dueTimePartsOf(t);
+  const dateLabel = t.dueDate ? shortDate(t.dueDate) : '选择日期';
+  const chips = compact ? '' : `<div class="de-quick">
+      <button type="button" class="de-chip" data-act="due-quick" data-id="${t.id}" data-value="${today()}">今天</button>
+      <button type="button" class="de-chip" data-act="due-quick" data-id="${t.id}" data-value="${shiftDate(1)}">明天</button>
+      <button type="button" class="de-chip" data-act="due-quick" data-id="${t.id}" data-value="${shiftDate(7)}">下周</button>
+      ${t.dueDate ? `<button type="button" class="de-chip de-del" data-act="due-clear" data-id="${t.id}">清除</button>` : ''}
+    </div>`;
+  return `${chips}
+    <div class="de-line">
+      <button type="button" class="de-datebtn${t.dueDate ? ' on' : ''}" data-act="due-caltoggle" data-id="${t.id}">${ico('calendar', 'ic ic-14')} ${dateLabel} <span class="de-caret">▾</span></button>
+      <span class="de-lbl">时间</span>${hourSelHTML(t.id, h)}<span class="de-colon">:</span>${minSelHTML(t.id, m)}
+    </div>
+    ${dueCalOpen ? dueCalHTML(t) : ''}`;
+}
+function openDueEditor(taskId, anchorEl) {
+  const t = getTask(taskId); if (!t) return;
+  dueView = null; dueCalOpen = false; ensureDueView(t);
+  menuAt(anchorEl, `<div class="ed-pop ed-due" data-due-editor data-ed-id="${taskId}"><div class="ed-head">截止日期</div>${dueEditorInner(t)}</div>`);
+}
+function refreshDueEditor(taskId) {
+  const t = getTask(taskId); if (!t) return;
+  renderAll();
+  if (!(detailEditor === 'due' && selectedId === taskId)) {
+    const box = document.querySelector('.ed-pop[data-due-editor]');
+    if (box) box.innerHTML = `<div class="ed-head">截止日期</div>` + dueEditorInner(t);
+  }
+}
+function applyDueEditorTime(el) {
+  const box = el.closest('[data-due-editor]'); if (!box) return;
+  const t = getTask(el.dataset.id); if (!t) return;
+  const hEl = box.querySelector('[data-act="due-h"]'), mEl = box.querySelector('[data-act="due-m"]');
+  const h = (hEl && hEl.value) || '00', mm = (mEl && mEl.value) || '00';
+  updateTask(t.id, { dueDate: t.dueDate || today(), dueTime: `${h}:${mm}` });
+  refreshDueEditor(t.id);
+}
+function setDueQuick(id, value) {
+  const t = getTask(id); if (!t) return;
+  updateTask(id, { dueDate: value, dueTime: t.dueTime || defDueTime() });
+  refreshDueEditor(id);
+}
+function clearDue(id) {
+  updateTask(id, { dueDate: null, dueTime: null });
+  refreshDueEditor(id);
+}
+function navDueCal(id, delta) {
+  const t = getTask(id); ensureDueView(t);
+  let m = dueView.m + delta, y = dueView.y;
+  if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }
+  dueView = { y, m };
+  refreshDueEditor(id);
+}
+function setDueDay(id, date) {
+  const t = getTask(id); if (!t) return;
+  updateTask(id, { dueDate: date, dueTime: t.dueTime || defDueTime() });
+  refreshDueEditor(id);
 }
 function applyDueTime() {
   const pop = $('popMenu').querySelector('.ed-pop'); if (!pop) return;
@@ -1098,8 +1183,7 @@ function openMiniAddDue(anchor) {
 }
 
 /** 任务行内 / 详情行点击“提醒”后弹出的小框：截止前 N 小时 / 天 / 周（− / ＋ / 可手输）。 */
-function openRemindEditor(taskId, anchorEl) {
-  const t = getTask(taskId); if (!t) return;
+function remindEditorInner(t) {
   let n = 1, unit = 'hour';
   if (t.remindAt && Number.isFinite(dueStamp(t))) {
     const diff = dueStamp(t) - new Date(t.remindAt).getTime();
@@ -1110,15 +1194,34 @@ function openRemindEditor(taskId, anchorEl) {
     }
   }
   const unitOpts = REMIND_UNITS.map((u) => `<option value="${u.id}" ${u.id === unit ? 'selected' : ''}>${u.label}</option>`).join('');
-  const html = `<div class="ed-pop" data-ed-id="${taskId}">
-    <div class="ed-head">提醒（截止前）</div>
-    <div class="ed-row ed-remind-row">
-      <input class="ed-num" type="number" min="1" max="999" value="${n}" data-act="remind-num" data-id="${taskId}">
-      <select class="ed-unit" data-act="remind-unit" data-id="${taskId}">${unitOpts}</select>
-      <span class="ed-hint">无截止日期时按当前时间计算</span>
+  return `<div class="de-time">
+      <span class="de-lbl">提前</span>
+      <input class="de-num" type="number" min="1" max="999" value="${n}" data-act="rem-n" data-id="${t.id}">
+      <select class="de-sel" data-act="rem-u" data-id="${t.id}">${unitOpts}</select>
     </div>
-  </div>`;
-  menuAt(anchorEl, html);
+    <div class="de-hint">相对截止日期计算；无截止日期时相对当前时间。</div>`;
+}
+function openRemindEditor(taskId, anchorEl) {
+  const t = getTask(taskId); if (!t) return;
+  menuAt(anchorEl, `<div class="ed-pop ed-remind" data-remind-editor data-ed-id="${taskId}"><div class="ed-head">提醒（截止前）</div>${remindEditorInner(t)}</div>`);
+}
+function refreshRemindEditor(taskId) {
+  const t = getTask(taskId); if (!t) return;
+  renderAll();
+  if (!(detailEditor === 'remind' && selectedId === taskId)) {
+    const box = document.querySelector('.ed-pop[data-remind-editor]');
+    if (box) box.innerHTML = `<div class="ed-head">提醒（截止前）</div>` + remindEditorInner(t);
+  }
+}
+function applyRemindEditor(el) {
+  const box = el.closest('[data-remind-editor]'); if (!box) return;
+  const t = getTask(el.dataset.id); if (!t) return;
+  const nEl = box.querySelector('[data-act="rem-n"]'), uEl = box.querySelector('[data-act="rem-u"]');
+  const n = Math.max(1, Math.min(999, parseInt(nEl && nEl.value, 10) || 1));
+  const unit = (uEl && uEl.value) || 'hour';
+  const base = Number.isFinite(dueStamp(t)) ? dueStamp(t) : Date.now();
+  updateTask(t.id, { remindAt: new Date(base - n * unitMs(unit)).toISOString(), reminded: false });
+  refreshRemindEditor(t.id);
 }
 function applyRemindPop() {
   const pop = $('popMenu').querySelector('.ed-pop'); if (!pop) return;
@@ -1526,7 +1629,9 @@ async function handleAction(el, ev) {
         updateTask(selectedId, { myDay: t.myDay === today() ? null : today() });
         renderAll(); break;
       }
-      detailEditor = detailEditor === field ? null : field; renderDetail(); break;
+      detailEditor = detailEditor === field ? null : field;
+      if (detailEditor === 'due') { dueView = null; dueCalOpen = false; ensureDueView(getTask(selectedId)); }
+      renderDetail(); break;
     }
     case 'd-step-toggle':
       toggleStep(selectedId, el.dataset.sid);
@@ -1545,6 +1650,11 @@ async function handleAction(el, ev) {
       updateTask(selectedId, { remindAt: val, reminded: false }); detailEditor = null; renderAll(); break;
     }
     case 'de-remove': updateTask(selectedId, { [el.dataset.field]: null }); detailEditor = null; renderAll(); break;
+    case 'due-caltoggle': dueCalOpen = !dueCalOpen; refreshDueEditor(el.dataset.id); break;
+    case 'due-quick': setDueQuick(el.dataset.id, el.dataset.value); break;
+    case 'due-clear': clearDue(el.dataset.id); break;
+    case 'due-nav': navDueCal(el.dataset.id, Number(el.dataset.delta) || 0); break;
+    case 'due-day': setDueDay(el.dataset.id, el.dataset.date); break;
     case 'add-tool': showAddOptions(el.dataset.add); break;
     case 'ao-due': setAddOption('due', el.dataset.value); break;
     case 'ao-remind': setAddOption('remind', el.dataset.value); break;
@@ -1852,6 +1962,8 @@ function bindEvents() {
     const el = e.target;
     const a = el.dataset.act;
     const set = el.dataset.set;
+    if (a === 'due-h' || a === 'due-m') { applyDueEditorTime(el); return; }
+    if (a === 'rem-n' || a === 'rem-u') { applyRemindEditor(el); return; }
     if (a === 'mini-add-date') {
       miniAddOpts.due = el.value || null;
       if (!el.value) miniAddOpts.dueTime = null;
