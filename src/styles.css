@@ -928,3 +928,75 @@ input.de-tnum:focus { box-shadow: var(--shadow-inset-sm), 0 0 0 2px var(--accent
 .ed-pop.ed-remind .de-num { width: 52px; font-size: 12.5px; }
 .ed-pop.ed-remind .de-sel { font-size: 12.5px; }
 .ed-pop.ed-remind .de-time { gap: 8px; }
+
+/* ============ v1.9 · 控件尺寸统一 + 全局字号分级 ============ */
+/* ---- A. 控件：统一 30 高 / 13 号 / 内圆角 / 数字居中 / 按内容留白 ---- */
+input.de-tnum, input.de-num, input.st-num, input.ao-num {
+  height: 30px; font-size: var(--fs-body); color: var(--text);
+  border: 0; border-radius: var(--r-sm);
+  background-color: var(--input-bg); box-shadow: var(--shadow-inset-sm);
+}
+input.de-tnum { width: 40px; padding: 0; text-align: center; flex: none; }
+.de-panel input.de-tnum { width: 40px; height: 30px; padding: 0; }
+input.de-num { width: 54px; padding: 0 18px 0 6px; text-align: center; }
+input.st-num { width: 54px; padding: 0 18px 0 6px; text-align: center; }
+input.ao-num { width: 54px; padding: 0 18px 0 6px; text-align: center; }
+.de-panel .de-num { width: 54px; height: 30px; }
+/* 下拉 / 单位选择：宽度随内容，左右留白一致 */
+.de-sel, .st-select, .ao-time {
+  height: 30px; width: auto; min-width: 56px; font-size: var(--fs-body);
+  padding: 0 24px 0 10px;
+}
+.ao-input { height: 30px; width: 100%; font-size: var(--fs-body); padding: 0 10px; }
+/* 纠正：添加面板内的控件曾被 .add-box input（50 高 / 14 号 / flex 拉伸）污染 */
+.add-options input { height: 30px; font-size: var(--fs-body); }
+.add-options .ao-num { flex: none; width: 54px; }
+.add-options .ao-input { width: 100%; }
+.de-panel .de-sel { min-width: 56px; }
+
+/* ---- B. 字号分级：display 22 / title 16 / lg 14 / body 13 / sm·xs 12 ---- */
+/* display —— 页面主标题 */
+.page-titles h1 { font-size: var(--fs-display); font-weight: var(--fw-title); letter-spacing: -.4px; line-height: 1.2; }
+.mini-head-title { font-size: var(--fs-display); font-weight: var(--fw-title); letter-spacing: -.3px; }
+/* title —— 详情标题 / 弹窗标题 / 空态标题 */
+.d-title-input { font-size: var(--fs-title); font-weight: var(--fw-title); line-height: 1.35; }
+.mini-d-title { font-size: var(--fs-title); font-weight: var(--fw-title); }
+.modal-title, .settings-head { font-size: var(--fs-title); font-weight: var(--fw-title); }
+.empty-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+/* lg —— 列表主文本 / 侧栏导航 / 添加输入 */
+.nav-item, .list-item, .sp-item, .new-list-btn, .nle-title,
+.account-name, .task-title, .inline-edit, .add-box input { font-size: var(--fs-lg); }
+.task-title, .inline-edit { font-weight: var(--fw-semibold); }
+.account-name, .nle-title { font-weight: var(--fw-semibold); }
+/* body —— 正文 / 输入 / 行文本 / 控件 */
+.d-row, .step-text, .d-note, .d-editor input, .d-editor select,
+.search-wrap input, .mini-add input, .btn, .neu-menu-item, .pm-item,
+.st-row, .ao-input, .task-step-add input, .mini-step-add input, .modal-body, .st-about {
+  font-size: var(--fs-body);
+}
+/* sm —— 分组标题 / 键值 / 次级标签 */
+.page-date, .lists-head, .nav-count, .list-count, .sp-head,
+.completed-head, .d-row .dr-value, .empty-desc, .ed-row,
+.ao-lbl, .de-lbl, .task-step, .step-inline, .de-cal-day, .de-chip,
+.mini-empty, .mini-d-row, .mini-d-step, .mini-d-note, .mini-task-step,
+.add-submit, .sp-add, .ao-chip {
+  font-size: var(--fs-sm);
+}
+.d-section-title, .st-title, .ao-title, .ed-head {
+  font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-sub);
+}
+.de-cal-head { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text); }
+/* xs —— 提示 / 说明 / 元信息 */
+.tb-caption, .mini-caption, .account-sub, .task-sub, .main-footer, .detail-bottom,
+.ws-tip, .pm-head, .steps-toggle, .st-hint, .ed-hint, .ao-hint, .de-hint,
+.ws-item .ws-dir, .mini-head-sub, .mini-task-sub, .mini-foot, .mini-d-bottom,
+.de-cal-week span, .ts-due, .ts-remind, .ts-ws,
+.mini-ts-due, .mini-ts-remind, .mini-ts-steps, .mini-ts-list, .de-caret,
+.mini-d-label, .mini-d-label-btn, .mini-d-delete {
+  font-size: var(--fs-xs);
+}
+/* 提醒小窗跟随全局分级：标题/标签 sm、提示 xs、控件 body */
+.ed-pop.ed-remind .ed-head, .ed-pop.ed-remind .de-lbl { font-size: var(--fs-sm); }
+.ed-pop.ed-remind .de-hint { font-size: var(--fs-xs); }
+.ed-pop.ed-remind .de-num, .ed-pop.ed-remind .de-sel { font-size: var(--fs-body); }
+.ed-remind-row .ed-hint { font-size: var(--fs-xs); }
