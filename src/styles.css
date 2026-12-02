@@ -937,11 +937,11 @@ input.de-tnum, input.de-num, input.st-num, input.ao-num {
   background-color: var(--input-bg); box-shadow: var(--shadow-inset-sm);
 }
 input.de-tnum {
-  width: 46px; padding: 0; text-align: center; flex: none;
+  width: 48px; padding: 0; text-align: center; flex: none;
   background-position: right 3px top 7px, right 3px bottom 7px;
   background-size: 7px 4.5px, 7px 4.5px;
 }
-.de-panel input.de-tnum { width: 46px; height: 30px; padding: 0; }
+.de-panel input.de-tnum { width: 48px; height: 30px; padding: 0; }
 input.de-num { width: 54px; padding: 0 18px 0 6px; text-align: center; }
 input.st-num { width: 54px; padding: 0 18px 0 6px; text-align: center; }
 input.ao-num { width: 54px; padding: 0 18px 0 6px; text-align: center; }
@@ -957,10 +957,13 @@ input.ao-num { width: 54px; padding: 0 18px 0 6px; text-align: center; }
 .add-options .ao-num { flex: none; width: 54px; }
 .add-options .ao-input { width: 100%; }
 .de-panel .de-sel { min-width: 56px; }
-/* 时/分一行：间距紧凑均匀——标签不留多余边距，冒号定宽居中，格与格间距一致 */
-.de-line { gap: 5px; }
+/* 时/分一行：间距均匀舒展——标签不留多余边距，冒号定宽居中并略微上移对准数字，格与格间距一致 */
+.de-line { gap: 6px; }
 .de-line .de-lbl { margin: 0; }
-.de-colon { min-width: 6px; text-align: center; }
+.de-colon { min-width: 6px; text-align: center; transform: translateY(-1px); }
+/* 放宽截止小窗/添加面板，给一行日期+时分留呼吸空间 */
+.ed-pop.ed-due { width: 306px; }
+.add-options { width: 306px; }
 
 /* ---- B. 字号分级：display 22 / title 16 / lg 14 / body 13 / sm·xs 12 ---- */
 /* display —— 页面主标题 */
