@@ -142,6 +142,10 @@ let selectedId = null;
 let detailEditor = null;
 let dueView = null;
 let dueCalOpen = false;
+let addOptsView = null;
+let addOptsCalOpen = false;
+let miniView = null;
+let miniCalOpen = false;
 let completedOpen = false;
 let suggestOpen = false;
 let addOpts = { due: null, dueTime: null, remind: null, remindN: 1, remindUnit: 'day', repeat: 'none' };
@@ -899,7 +903,7 @@ function settingsHTML() {
     <div class="st-group">
       <div class="st-title">默认时间</div>
       <div class="st-row"><span>截止时间</span>
-        <input class="st-time" type="time" data-set="def-due-time" value="${esc(s.defaultDueTime || '17:00')}"></div>
+        <span class="de-time"><input class="de-tnum de-h" type="text" inputmode="numeric" maxlength="2" data-pad="2" data-set="def-due-time-h" data-min="0" data-max="23" value="${pad2(parseInt(String(s.defaultDueTime || '17:00').split(':')[0], 10) || 0)}"><span class="de-colon">:</span><input class="de-tnum de-m" type="text" inputmode="numeric" maxlength="2" data-pad="2" data-set="def-due-time-m" data-min="0" data-max="59" value="${pad2(parseInt(String(s.defaultDueTime || '17:00').split(':')[1], 10) || 0)}"></span></div>
       <div class="st-row"><span>默认提醒</span><span>提前</span>
         <input class="st-num" type="number" min="1" max="999" value="${(s.defaultRemind && s.defaultRemind.n) || 1}" data-set="def-rem-n">
         <select class="st-select" data-set="def-rem-unit">${REMIND_UNITS.map((u) => `<option value="${u.id}" ${((s.defaultRemind && s.defaultRemind.unit) || 'day') === u.id ? 'selected' : ''}>${u.label}</option>`).join('')}</select>
@@ -1056,45 +1060,38 @@ function dueTimePartsOf(t) {
   const a = String(s).split(':');
   return { h: Number(a[0]) || 0, m: Number(a[1]) || 0 };
 }
-function hourSelHTML(id, sel) {
-  let o = ''; for (let i = 0; i < 24; i++) { const v = pad2(i); o += `<option value="${v}" ${i === sel ? 'selected' : ''}>${v}</option>`; }
-  return `<select class="de-sel de-h" data-act="due-h" data-id="${id}">${o}</select>`;
+/* 时/分文本步进输入（可手输 + 右侧自绘上下箭头，非下拉） */
+function tnumHTML(act, val, min, max, id, extraCls) {
+  return `<input class="de-tnum ${extraCls || ''}" type="text" inputmode="numeric" maxlength="2" data-pad="2" data-act="${act}" data-id="${id || ''}" data-min="${min}" data-max="${max}" value="${pad2(val)}">`;
 }
-function minSelHTML(id, sel) {
-  let s = ''; for (let i = 0; i < 60; i += 5) { const v = pad2(i); s += `<option value="${v}" ${i === sel ? 'selected' : ''}>${v}</option>`; }
-  if (sel % 5 !== 0) s += `<option value="${pad2(sel)}" selected>${pad2(sel)}</option>`;
-  return `<select class="de-sel de-m" data-act="due-m" data-id="${id}">${s}</select>`;
-}
-function dueCalHTML(t) {
-  ensureDueView(t);
-  const y = dueView.y, m = dueView.m, sel = t.dueDate || '', todayStr = today();
+/* 通用自绘月历：navAct/dayAct/clearAct 决定事件名，id 透传给处理函数 */
+function calendarHTML(view, selDate, navAct, dayAct, clearAct, id) {
+  const y = view.y, m = view.m, sel = selDate || '', todayStr = today();
   const start = (new Date(y, m, 1).getDay() + 6) % 7; const dim = new Date(y, m + 1, 0).getDate();
   let cells = '';
   for (let i = 0; i < start; i++) cells += '<span class="de-cal-day other"></span>';
   for (let d = 1; d <= dim; d++) {
     const ds = `${y}-${pad2(m + 1)}-${pad2(d)}`; const cls = ['de-cal-day'];
     if (ds === sel) cls.push('sel'); if (ds === todayStr) cls.push('today');
-    cells += `<button type="button" class="${cls.join(' ')}" data-act="due-day" data-id="${t.id}" data-date="${ds}">${d}</button>`;
+    cells += `<button type="button" class="${cls.join(' ')}" data-act="${dayAct}" data-id="${id || ''}" data-date="${ds}">${d}</button>`;
   }
   const wd = ['一', '二', '三', '四', '五', '六', '日'].map((w) => `<span>${w}</span>`).join('');
   return `<div class="de-cal">
-    <div class="de-cal-head"><button type="button" class="de-cal-nav" data-act="due-nav" data-id="${t.id}" data-delta="-1">‹</button><span>${y}年 ${m + 1}月</span><button type="button" class="de-cal-nav" data-act="due-nav" data-id="${t.id}" data-delta="1">›</button></div>
+    <div class="de-cal-head"><button type="button" class="de-cal-nav" data-act="${navAct}" data-id="${id || ''}" data-delta="-1">‹</button><span>${y}年 ${m + 1}月</span><button type="button" class="de-cal-nav" data-act="${navAct}" data-id="${id || ''}" data-delta="1">›</button></div>
     <div class="de-cal-week">${wd}</div>
-    <div class="de-cal-days">${cells}</div></div>`;
+    <div class="de-cal-days">${cells}</div>
+    ${sel && clearAct ? `<div class="de-cal-foot"><button type="button" class="de-clear" data-act="${clearAct}" data-id="${id || ''}">清除日期</button></div>` : ''}</div>`;
+}
+function dueCalHTML(t) {
+  ensureDueView(t);
+  return calendarHTML(dueView, t.dueDate, 'due-nav', 'due-day', 'due-clear', t.id);
 }
 function dueEditorInner(t, compact) {
   const { h, m } = dueTimePartsOf(t);
   const dateLabel = t.dueDate ? shortDate(t.dueDate) : '选择日期';
-  const chips = compact ? '' : `<div class="de-quick">
-      <button type="button" class="de-chip" data-act="due-quick" data-id="${t.id}" data-value="${today()}">今天</button>
-      <button type="button" class="de-chip" data-act="due-quick" data-id="${t.id}" data-value="${shiftDate(1)}">明天</button>
-      <button type="button" class="de-chip" data-act="due-quick" data-id="${t.id}" data-value="${shiftDate(7)}">下周</button>
-      ${t.dueDate ? `<button type="button" class="de-chip de-del" data-act="due-clear" data-id="${t.id}">清除</button>` : ''}
-    </div>`;
-  return `${chips}
-    <div class="de-line">
+  return `<div class="de-line">
       <button type="button" class="de-datebtn${t.dueDate ? ' on' : ''}" data-act="due-caltoggle" data-id="${t.id}">${ico('calendar', 'ic ic-14')} ${dateLabel} <span class="de-caret">▾</span></button>
-      <span class="de-lbl">时间</span>${hourSelHTML(t.id, h)}<span class="de-colon">:</span>${minSelHTML(t.id, m)}
+      <span class="de-lbl">时间</span>${tnumHTML('due-h', h, 0, 23, t.id, 'de-h')}<span class="de-colon">:</span>${tnumHTML('due-m', m, 0, 59, t.id, 'de-m')}
     </div>
     ${dueCalOpen ? dueCalHTML(t) : ''}`;
 }
@@ -1115,7 +1112,8 @@ function applyDueEditorTime(el) {
   const box = el.closest('[data-due-editor]'); if (!box) return;
   const t = getTask(el.dataset.id); if (!t) return;
   const hEl = box.querySelector('[data-act="due-h"]'), mEl = box.querySelector('[data-act="due-m"]');
-  const h = (hEl && hEl.value) || '00', mm = (mEl && mEl.value) || '00';
+  const h = pad2(Math.min(23, Math.max(0, parseInt(hEl && hEl.value, 10) || 0)));
+  const mm = pad2(Math.min(59, Math.max(0, parseInt(mEl && mEl.value, 10) || 0)));
   updateTask(t.id, { dueDate: t.dueDate || today(), dueTime: `${h}:${mm}` });
   refreshDueEditor(t.id);
 }
@@ -1172,14 +1170,32 @@ function applyDueMonthday(el) {
   const dEl = $('popMenu').querySelector('[data-act="due-date"]'); if (dEl) dEl.value = ds;
   renderAll();
 }
-/** 迷你面板添加任务时的截止日期小框（日期(含日历) + 时间，形式随大面板添加栏）。 */
+/** 迷你面板添加任务时的截止日期小框（与大面板同款：自绘日历 + 时分步进）。 */
+function ensureMiniView() {
+  if (miniView) return;
+  const s = miniAddOpts.due;
+  if (s && /^\d{4}-\d{2}-\d{2}$/.test(s)) miniView = { y: +s.slice(0, 4), m: +s.slice(5, 7) - 1 };
+  else { const d = new Date(); miniView = { y: d.getFullYear(), m: d.getMonth() }; }
+}
+function miniDuePanelHTML() {
+  ensureMiniView();
+  const s = miniAddOpts.dueTime || defDueTime(); const a = String(s).split(':');
+  const h = Number(a[0]) || 0, m = Number(a[1]) || 0;
+  const dateLabel = miniAddOpts.due ? shortDate(miniAddOpts.due) : '选择日期';
+  return `<div class="ed-head">截止日期</div>
+    <div class="de-line">
+      <button type="button" class="de-datebtn${miniAddOpts.due ? ' on' : ''}" data-act="mini-caltoggle">${ico('calendar', 'ic ic-14')} ${dateLabel} <span class="de-caret">▾</span></button>
+      <span class="de-lbl">时间</span>${tnumHTML('mini-due-h', h, 0, 23, '', 'de-h')}<span class="de-colon">:</span>${tnumHTML('mini-due-m', m, 0, 59, '', 'de-m')}
+    </div>
+    ${miniCalOpen ? calendarHTML(miniView, miniAddOpts.due, 'mini-nav', 'mini-day', 'mini-clear', '') : ''}`;
+}
 function openMiniAddDue(anchor) {
-  const html = `<div class="ed-pop" data-add-ed="1">
-    <div class="ed-head">截止日期</div>
-    <div class="ed-row"><input class="ed-date" type="date" value="${miniAddOpts.due || ''}" data-act="mini-add-date" title="选择具体日期"></div>
-    <div class="ed-row"><span class="ed-lbl">时间</span><input class="ed-time" type="time" value="${miniAddOpts.dueTime || defDueTime()}" data-act="mini-add-time"></div>
-  </div>`;
-  menuAt(anchor, html);
+  miniView = null; miniCalOpen = false;
+  menuAt(anchor, `<div class="ed-pop ed-mini-due" data-add-ed="1">${miniDuePanelHTML()}</div>`);
+}
+function refreshMiniAddDue() {
+  const box = document.querySelector('.ed-pop[data-add-ed]');
+  if (box) box.innerHTML = miniDuePanelHTML();
 }
 
 /** 任务行内 / 详情行点击“提醒”后弹出的小框：截止前 N 小时 / 天 / 周（− / ＋ / 可手输）。 */
@@ -1655,6 +1671,22 @@ async function handleAction(el, ev) {
     case 'due-clear': clearDue(el.dataset.id); break;
     case 'due-nav': navDueCal(el.dataset.id, Number(el.dataset.delta) || 0); break;
     case 'due-day': setDueDay(el.dataset.id, el.dataset.date); break;
+    case 'ao-caltoggle': addOptsCalOpen = !addOptsCalOpen; renderAddDuePanel(); break;
+    case 'ao-nav': {
+      ensureAddOptsView(); let m = addOptsView.m + (Number(el.dataset.delta) || 0), y = addOptsView.y;
+      if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }
+      addOptsView = { y, m }; renderAddDuePanel(); break;
+    }
+    case 'ao-day': addOpts.due = el.dataset.date; addOptsCalOpen = false; if (!addOpts.dueTime) addOpts.dueTime = defDueTime(); recomputeAddRemind(); renderAddDuePanel(); showToast('已设置截止日期'); break;
+    case 'ao-clear': addOpts.due = null; addOpts.dueTime = null; addOptsCalOpen = false; recomputeAddRemind(); renderAddDuePanel(); break;
+    case 'mini-caltoggle': miniCalOpen = !miniCalOpen; refreshMiniAddDue(); break;
+    case 'mini-nav': {
+      ensureMiniView(); let m = miniView.m + (Number(el.dataset.delta) || 0), y = miniView.y;
+      if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; }
+      miniView = { y, m }; refreshMiniAddDue(); break;
+    }
+    case 'mini-day': miniAddOpts.due = el.dataset.date; if (!miniAddOpts.dueTime) miniAddOpts.dueTime = defDueTime(); miniCalOpen = false; refreshMiniAddDue(); { const b = $('miniAddDue'); if (b) b.classList.add('on'); } break;
+    case 'mini-clear': miniAddOpts.due = null; miniAddOpts.dueTime = null; miniCalOpen = false; refreshMiniAddDue(); { const b = $('miniAddDue'); if (b) b.classList.remove('on'); } break;
     case 'add-tool': showAddOptions(el.dataset.add); break;
     case 'ao-due': setAddOption('due', el.dataset.value); break;
     case 'ao-remind': setAddOption('remind', el.dataset.value); break;
@@ -1662,6 +1694,30 @@ async function handleAction(el, ev) {
   }
 }
 
+function ensureAddOptsView() {
+  if (addOptsView) return;
+  const s = addOpts.due;
+  if (s && /^\d{4}-\d{2}-\d{2}$/.test(s)) addOptsView = { y: +s.slice(0, 4), m: +s.slice(5, 7) - 1 };
+  else { const d = new Date(); addOptsView = { y: d.getFullYear(), m: d.getMonth() }; }
+}
+function addDuePanelHTML() {
+  ensureAddOptsView();
+  const s = addOpts.dueTime || defDueTime(); const a = String(s).split(':');
+  const h = Number(a[0]) || 0, m = Number(a[1]) || 0;
+  const dateLabel = addOpts.due ? shortDate(addOpts.due) : '选择日期';
+  return `<div class="ao-title">截止日期</div>
+    <div class="de-line">
+      <button type="button" class="de-datebtn${addOpts.due ? ' on' : ''}" data-act="ao-caltoggle">${ico('calendar', 'ic ic-14')} ${dateLabel} <span class="de-caret">▾</span></button>
+      <span class="de-lbl">时间</span>${tnumHTML('ao-due-h', h, 0, 23, '', 'de-h')}<span class="de-colon">:</span>${tnumHTML('ao-due-m', m, 0, 59, '', 'de-m')}
+    </div>
+    ${addOptsCalOpen ? calendarHTML(addOptsView, addOpts.due, 'ao-nav', 'ao-day', 'ao-clear', '') : ''}`;
+}
+function renderAddDuePanel() {
+  const box = $('addOptions');
+  if (!box || box.classList.contains('hidden')) return;
+  box.dataset.kind = 'due';
+  box.innerHTML = addDuePanelHTML();
+}
 function showAddOptions(kind) {
   const box = $('addOptions');
   const open = !box.classList.contains('hidden') && box.dataset.kind === kind;
@@ -1669,9 +1725,9 @@ function showAddOptions(kind) {
   if (open) { box.classList.add('hidden'); return; }
   box.dataset.kind = kind;
   if (kind === 'due') {
-    box.innerHTML = `<div class="ao-title">截止日期</div>
-      <input class="ao-input" type="date" data-ao="due" value="${addOpts.due || ''}">
-      <div class="ao-row" style="margin-top:8px"><span class="ao-lbl">时间</span><input class="ao-time" type="time" value="${addOpts.dueTime || defDueTime()}" data-ao="due-time"></div>`;
+    addOptsCalOpen = false; addOptsView = null;
+    ensureAddOptsView();
+    box.innerHTML = addDuePanelHTML();
   } else if (kind === 'remind') {
     const rn = addOpts.remindN || 1, ru = addOpts.remindUnit || 'hour';
     const unitOpts = REMIND_UNITS.map((u) => `<option value="${u.id}" ${u.id === ru ? 'selected' : ''}>${u.label}</option>`).join('');
@@ -1786,18 +1842,21 @@ function initCustomControls() {
   window.addEventListener('resize', closeNeuMenu);
   // 数字输入：点击右侧上/下半区步进
   document.addEventListener('mousedown', (e) => {
-    const num = e.target.closest('input[type="number"]');
+    const num = e.target.closest('input[type="number"], input.de-tnum');
     if (!num) return;
+    const isTnum = num.classList.contains('de-tnum');
     const r = num.getBoundingClientRect();
-    if ((e.clientX - r.left) < r.width - 20) return;
+    if ((e.clientX - r.left) < r.width - (isTnum ? 16 : 20)) return;
     e.preventDefault(); e.stopPropagation();
     const dir = (e.clientY - r.top) < r.height / 2 ? 1 : -1;
     const step = Number(num.step) || 1;
-    let v = Number(num.value); if (!Number.isFinite(v)) v = Number(num.min) || 0;
+    let v = Number(num.value); if (!Number.isFinite(v)) v = 0;
+    const minV = num.dataset.min !== undefined ? Number(num.dataset.min) : (num.min !== '' ? Number(num.min) : -Infinity);
+    const maxV = num.dataset.max !== undefined ? Number(num.dataset.max) : (num.max !== '' ? Number(num.max) : Infinity);
     v += dir * step;
-    if (num.min !== '' && v < Number(num.min)) v = Number(num.min);
-    if (num.max !== '' && v > Number(num.max)) v = Number(num.max);
-    num.value = String(v);
+    if (v < minV) v = minV;
+    if (v > maxV) v = maxV;
+    num.value = isTnum && num.dataset.pad ? String(v).padStart(Number(num.dataset.pad), '0') : String(v);
     num.dispatchEvent(new Event('input', { bubbles: true }));
     num.dispatchEvent(new Event('change', { bubbles: true }));
   }, true);
@@ -1964,6 +2023,29 @@ function bindEvents() {
     const set = el.dataset.set;
     if (a === 'due-h' || a === 'due-m') { applyDueEditorTime(el); return; }
     if (a === 'rem-n' || a === 'rem-u') { applyRemindEditor(el); return; }
+    if (a === 'ao-due-h' || a === 'ao-due-m') {
+      const ab = el.closest('#addOptions');
+      const hEl = ab.querySelector('[data-act="ao-due-h"]'), mEl = ab.querySelector('[data-act="ao-due-m"]');
+      const h = pad2(Math.min(23, Math.max(0, parseInt(hEl && hEl.value, 10) || 0)));
+      const mm = pad2(Math.min(59, Math.max(0, parseInt(mEl && mEl.value, 10) || 0)));
+      hEl.value = h; mEl.value = mm;
+      addOpts.dueTime = `${h}:${mm}`;
+      let setDate = false;
+      if (!addOpts.due) { addOpts.due = today(); ensureAddOptsView(); setDate = true; }
+      recomputeAddRemind();
+      if (setDate) renderAddDuePanel();
+      return;
+    }
+    if (a === 'mini-due-h' || a === 'mini-due-m') {
+      const mb = document.querySelector('.ed-pop[data-add-ed]'); if (!mb) return;
+      const hEl = mb.querySelector('[data-act="mini-due-h"]'), mEl = mb.querySelector('[data-act="mini-due-m"]');
+      const h = pad2(Math.min(23, Math.max(0, parseInt(hEl && hEl.value, 10) || 0)));
+      const mm = pad2(Math.min(59, Math.max(0, parseInt(mEl && mEl.value, 10) || 0)));
+      hEl.value = h; mEl.value = mm;
+      miniAddOpts.dueTime = `${h}:${mm}`;
+      if (!miniAddOpts.due) { miniAddOpts.due = today(); const b = $('miniAddDue'); if (b) b.classList.add('on'); }
+      return;
+    }
     if (a === 'mini-add-date') {
       miniAddOpts.due = el.value || null;
       if (!el.value) miniAddOpts.dueTime = null;
@@ -1996,6 +2078,16 @@ function bindEvents() {
       persist(); renderHeader(); renderAll(); pushTray(); return;
     }
     if (set === 'tray-list') { state.settings.trayList = el.value; persist(); pushTray(); return; }
+    if (set === 'def-due-time-h' || set === 'def-due-time-m') {
+      const row = el.closest('.st-row');
+      const hEl = row.querySelector('[data-set="def-due-time-h"]');
+      const mEl = row.querySelector('[data-set="def-due-time-m"]');
+      const hh = pad2(Math.min(23, Math.max(0, parseInt(hEl.value, 10) || 0)));
+      const mm = pad2(Math.min(59, Math.max(0, parseInt(mEl.value, 10) || 0)));
+      hEl.value = hh; mEl.value = mm;
+      state.settings.defaultDueTime = `${hh}:${mm}`;
+      persist(); return;
+    }
     if (set === 'def-due-time') { state.settings.defaultDueTime = el.value || '17:00'; persist(); return; }
     if (set === 'def-rem-n' || set === 'def-rem-unit') {
       const r = state.settings.defaultRemind || { n: 1, unit: 'day' };
