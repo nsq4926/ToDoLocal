@@ -1013,3 +1013,78 @@ input.ao-num { width: 54px; padding: 0 18px 0 6px; text-align: center; }
 .ed-pop.ed-remind .de-hint { font-size: var(--fs-xs); }
 .ed-pop.ed-remind .de-num, .ed-pop.ed-remind .de-sel { font-size: var(--fs-body); }
 .ed-remind-row .ed-hint { font-size: var(--fs-xs); }
+
+/* ============================================================
+   v2.0 · 交互细节（迷你面板已完成折叠 / 空白点击 / 拖放高亮 /
+   过渡动画 / 任务瓦片柔光 / 设置版本号）
+   ============================================================ */
+
+/* —— 设置：关于里的版本号 —— */
+.st-ver { font-size: var(--fs-sm); color: var(--text-sub); margin-bottom: 8px; letter-spacing: .2px; }
+
+/* —— 迷你面板：已完成折叠区（功能随大面板，可隐藏） —— */
+.mini-completed { margin-top: 4px; }
+.mini-completed-head {
+  display: flex; align-items: center; gap: 7px; width: 100%; height: 32px;
+  padding: 0 10px; border: 0; border-radius: var(--r-sm);
+  background: var(--input-bg); box-shadow: var(--shadow-inset-sm);
+  font-size: var(--fs-sm); color: var(--text); cursor: pointer;
+}
+.mini-completed-head:hover { box-shadow: var(--shadow-inset-sm), 0 0 0 2px var(--accent-soft); }
+.mini-completed-head .ic { color: var(--text-sub); }
+.mini-completed-count { margin-left: auto; color: var(--text-sub); font-size: var(--fs-xs); }
+.mini-completed-list { display: flex; flex-direction: column; gap: 7px; margin-top: 7px; }
+.mini-completed-list:empty { display: none; }
+.mini-foot { justify-content: space-between; padding: 0 2px; gap: 8px; }
+.mini-eye {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: var(--text-sub); font-size: var(--fs-xs); padding: 4px 6px; border-radius: var(--r-sm);
+}
+.mini-eye:hover { background: var(--nav-hover); color: var(--text); }
+
+/* —— 拖入文件：大面板与迷你详情统一的柔和落点高亮 + 提示 —— */
+#detail, #miniDetailInner { position: relative; }
+#detail.drag::after,
+#miniDetailInner.drag::after {
+  content: "松开以添加到工作区";
+  position: absolute; inset: 8px; z-index: 40;
+  display: flex; align-items: center; justify-content: center;
+  border: 1.5px dashed var(--primary); border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--accent-soft) 62%, var(--main-bg) 38%);
+  color: var(--primary); font-size: var(--fs-sm); font-weight: 600;
+  letter-spacing: .5px; pointer-events: none;
+  animation: dropPulse 1.2s ease-in-out infinite;
+}
+@keyframes dropPulse { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
+
+/* —— 过渡动画：列表切换 / 小窗展开 / 迷你面板 —— */
+@keyframes popIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.pop-menu:not(.hidden) { animation: popIn .16s var(--ease) both; }
+.add-options:not(.hidden) { animation: popIn .16s var(--ease) both; }
+.neu-menu { animation: popIn .14s var(--ease) both; }
+@keyframes listIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.task-list.anim-in > .task-item { animation: listIn .22s var(--ease) both; }
+.mini-completed-list.open { animation: listIn .2s var(--ease) both; }
+@keyframes modeIn { from { opacity: 0; } to { opacity: 1; } }
+.mini-view:not(.hidden) { animation: modeIn .2s var(--ease); }
+#appShell:not(.hidden) { animation: modeIn .16s var(--ease); }
+
+/* —— 大面板任务瓦片：右侧阴影与左上高光更柔和自然（选中态保持凹陷） —— */
+.task-item:not(.selected) {
+  box-shadow:
+    0 1px 1px color-mix(in srgb, var(--neu-dark) 20%, transparent),
+    0 5px 14px -6px color-mix(in srgb, var(--neu-dark) 45%, transparent),
+    inset 0 1px 0 0 color-mix(in srgb, var(--neu-light) 60%, transparent);
+}
+.task-item:not(.selected):hover {
+  box-shadow:
+    0 2px 3px color-mix(in srgb, var(--neu-dark) 24%, transparent),
+    0 9px 22px -7px color-mix(in srgb, var(--neu-dark) 50%, transparent),
+    inset 0 1px 0 0 color-mix(in srgb, var(--neu-light) 72%, transparent);
+}
+.mini-task {
+  box-shadow:
+    0 1px 1px color-mix(in srgb, var(--neu-dark) 18%, transparent),
+    0 4px 12px -6px color-mix(in srgb, var(--neu-dark) 40%, transparent),
+    inset 0 1px 0 0 color-mix(in srgb, var(--neu-light) 55%, transparent);
+}
