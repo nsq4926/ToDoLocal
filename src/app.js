@@ -18,7 +18,7 @@ const API = window.todoAPI || {
   },
   importData: async () => ({ ok: false }),
   notify: async (title, body) => console.log('[提醒]', title, body),
-  info: async () => ({ version: '1.2.0', dataFile: '浏览器预览模式（localStorage）', portable: false, autoStart: false }),
+  info: async () => ({ version: '1.3.0', dataFile: '浏览器预览模式（localStorage）', portable: false, autoStart: false }),
   win: () => {}, winMode: () => {}, isMaximized: async () => false, onMaximizedChange: () => {},
   onFlush: () => {}, onTrayAction: () => {},
   getAutoStart: async () => false, setAutoStart: async (v) => !!v,
@@ -161,6 +161,7 @@ let miniMode = false;
 let miniDetail = false;
 let miniStepsCollapsed = new Set();
 let miniListStepsOpen = new Set();   // 迷你列表里展开步骤的任务 id
+let miniCompletedOpen = false;       // 迷你列表“已完成”折叠区是否展开
 let miniAddOpts = { due: null, dueTime: null };
 let animateListOnce = false;   // 仅在切换页面/清单时播放一次列表进入动画
 let pinned = false;
@@ -238,19 +239,31 @@ function normalize(raw) {
   dr.n = Number(dr.n) > 0 ? Number(dr.n) : 1;
   if (!UPCOMING_UNITS.some((u) => u.id === dr.unit)) dr.unit = 'day';
   s.settings.defaultRemind = dr;
-  if (!s.lists.some((l) => l.id === 'inbox')) {
-    s.lists.unshift({ id: 'inbox', name: '任务', color: '#2563c9', builtin: true });
+  // 至少保留一个列表（用户可删除默认列表，但不能没有列表）
+  if (!s.lists.length) {
+    s.lists.push({ id: 'inbox', name: '任务', color: '#2563c9', builtin: true });
   }
+  const listIds = new Set(s.lists.map((l) => l.id));
+  const fallbackListId = s.lists[0].id;
   s.tasks = s.tasks.map((t) => {
     const base = mkTask('');
     const o = Object.assign({}, base, t);
     o.steps = Array.isArray(t.steps) ? t.steps.map((st) => Object.assign({ id: uid(), title: '', done: false }, st)) : [];
     o.workspace = normalizeWorkspace(t);
+    if (!listIds.has(o.listId)) o.listId = fallbackListId;
     delete o.folder;
     o.order = Number.isFinite(t.order) ? t.order : 0;
     return o;
   });
   return s;
+}
+
+/** 默认列表 id：优先内置 inbox，否则取当前第一个列表；都没有时回落 'inbox'。 */
+function defaultListId() {
+  const inbox = state && Array.isArray(state.lists) && state.lists.find((l) => l.id === 'inbox');
+  if (inbox) return inbox.id;
+  if (state && Array.isArray(state.lists) && state.lists.length) return state.lists[0].id;
+  return 'inbox';
 }
 
 /** 写盘前剔除仅运行期使用的字段（如开机自启状态），避免污染 data.json。 */
@@ -579,7 +592,7 @@ function addTask() {
   const input = $('addInput');
   const title = input.value.trim();
   if (!title) { input.focus(); return; }
-  const extra = { title, order: newOrder(), dueDate: addOpts.due, dueTime: addOpts.dueTime || null, remindAt: addOpts.remind, repeat: addOpts.repeat, listId: listIdOfView() || 'inbox' };
+  const extra = { title, order: newOrder(), dueDate: addOpts.due, dueTime: addOpts.dueTime || null, remindAt: addOpts.remind, repeat: addOpts.repeat, listId: listIdOfView() || defaultListId() };
   const explicitDue = addOpts.due;
   if (view === 'upcoming' && !isSearching()) extra.dueDate = extra.dueDate || today();
   if (view === 'important' && !isSearching()) extra.important = true;
@@ -795,12 +808,20 @@ function openListEditor(id) {
   $('newListEditor').querySelector('.nle-title').textContent = editing ? '编辑列表' : '新建列表';
   $('newListName').value = editing ? editing.name : '';
   $('nleCreate').textContent = editing ? '保存' : '创建列表';
-  $('nleDelete').classList.toggle('hidden', !(editing && !editing.builtin));
+  $('nleDelete').classList.toggle('hidden', !editing);
   $('nleColors').innerHTML = COLORS.map((c) => `<span class="nle-color ${c === listEditor.color ? 'sel' : ''}" data-act="pick-color" data-color="${c}" style="background:${c}"></span>`).join('');
   setTimeout(() => { $('newListName').focus(); $('newListName').select(); }, 30);
 }
 
 function closeListEditor() { listEditor = null; $('newListEditor').classList.add('hidden'); }
+
+/** 展开侧边栏（若已折叠）。右键菜单“重命名列表”等需要在侧栏内操作时调用。 */
+function expandSidebar() {
+  if (!$('appShell').classList.contains('collapsed')) return;
+  $('appShell').classList.remove('collapsed');
+  $('btnSidebar').title = '折叠侧边栏';
+  state.settings.collapsed = false; persist();
+}
 
 function commitListEditor() {
   const name = $('newListName').value.trim();
@@ -817,13 +838,15 @@ function commitListEditor() {
 }
 
 function deleteList(id) {
-  const l = getList(id); if (!l || l.builtin) return;
+  const l = getList(id); if (!l) return;
   const count = state.tasks.filter((t) => t.listId === id).length;
   showModal({
     title: '删除列表', body: `确定删除列表「${esc(l.name)}」吗？其中的 ${count} 项任务也会一并删除。`, okText: '删除列表',
     onOk: () => {
       state.tasks = state.tasks.filter((t) => t.listId !== id);
       state.lists = state.lists.filter((x) => x.id !== id);
+      // 至少保留一个列表，否则新任务无处安放。
+      if (!state.lists.length) state.lists.push({ id: 'inbox', name: '任务', color: '#2563c9', builtin: true });
       if (view === 'list:' + id) view = 'upcoming';
       selectedId = null; persist(); renderAll(); showToast('列表已删除');
     },
@@ -831,17 +854,53 @@ function deleteList(id) {
 }
 
 /* ============================ 菜单 / 弹层 ============================ */
-function showMenu(html, x, y) {
+let menuDesired = { x: 0, y: 0, anchor: null };
+function showMenu(html, x, y, anchor = null) {
   const m = $('popMenu');
+  m.style.maxHeight = ''; m.style.overflowY = '';
   m.innerHTML = html;
   m.classList.remove('hidden');
+  menuDesired = { x, y, anchor };
+  positionMenu();
+}
+function menuAt(anchor, html) { const r = anchor.getBoundingClientRect(); showMenu(html, r.left, r.bottom + 4, anchor); }
+/**
+ * 依据弹层当前实际高度重新贴合窗口：优先在锚点下方展开，下方放不下且上方更宽裕时翻到上方；
+ * 任何情况下都保证完整落在窗口内，内容高于窗口时才启用内部滚动。
+ */
+function positionMenu() {
+  const m = $('popMenu');
+  if (!m || m.classList.contains('hidden')) return;
+  const pad = 8;
   const r = m.getBoundingClientRect();
-  x = Math.max(8, Math.min(x, innerWidth - r.width - 8));
-  y = Math.max(8, Math.min(y, innerHeight - r.height - 8));
+  let x = menuDesired.x, y = menuDesired.y;
+  const anchor = menuDesired.anchor;
+  if (anchor && anchor.isConnected && anchor.getBoundingClientRect) {
+    const a = anchor.getBoundingClientRect();
+    const below = innerHeight - a.bottom - 4 - pad;
+    const above = a.top - 4 - pad;
+    if (r.height > below && above > below) y = a.top - 4 - r.height;
+    else y = a.bottom + 4;
+  }
+  if (r.height > innerHeight - pad * 2) {
+    m.style.maxHeight = (innerHeight - pad * 2) + 'px';
+    m.style.overflowY = 'auto';
+    const r2 = m.getBoundingClientRect();
+    y = pad;
+    x = Math.max(pad, Math.min(x, innerWidth - r2.width - pad));
+  } else {
+    y = Math.max(pad, Math.min(y, innerHeight - r.height - pad));
+    x = Math.max(pad, Math.min(x, innerWidth - r.width - pad));
+  }
   m.style.left = x + 'px'; m.style.top = y + 'px';
 }
-function menuAt(anchor, html) { const r = anchor.getBoundingClientRect(); showMenu(html, r.left, r.bottom + 4); }
 function closeMenu() { $('popMenu').classList.add('hidden'); }
+/** 收起添加任务右侧的设置小窗（截止/提醒/重复），并清掉对应工具的选中态。 */
+function closeAddOptions() {
+  const box = $('addOptions');
+  if (box && !box.classList.contains('hidden')) box.classList.add('hidden');
+  document.querySelectorAll('.add-tool').forEach((b) => b.classList.remove('on'));
+}
 const pmItem = (cmd, iconName, label, value = '', extra = '') =>
   `<div class="pm-item ${extra}" data-cmd="${cmd}" data-value="${esc(value)}"><span class="pm-icon">${ico(iconName, 'ic ic-16')}</span><span class="pm-label">${label}</span></div>`;
 
@@ -869,7 +928,7 @@ function listMenuHTML(id) {
   return `${pmItem('rename-list', 'note', '重命名列表', id)}
     <div class="pm-head">列表颜色</div><div class="theme-grid">${COLORS.map((c) =>
       `<span class="theme-swatch ${l.color === c ? 'sel' : ''}" data-cmd="list-color" data-value="${c}" data-list="${id}" style="background:${c}"></span>`).join('')}</div>
-    ${l.builtin ? '' : `<div class="pm-sep"></div>${pmItem('delete-list', 'trash', '删除此列表', id, 'danger')}`}`;
+    <div class="pm-sep"></div>${pmItem('delete-list', 'trash', '删除此列表', id, 'danger')}`;
 }
 
 function settingsHTML() {
@@ -920,6 +979,7 @@ function settingsHTML() {
     <div class="st-group">
       <div class="st-title">关于</div>
       <div class="st-about">
+        <div class="st-ver">版本 v${esc((state.__appInfo && state.__appInfo.version) || '—')}</div>
         类 Microsoft To Do 的纯本地离线任务清单，无需联网、数据仅保存在本机。<br>
         作者：<b>nsq4926</b> · GitHub：<a href="#" data-act="open-github">github.com/nsq4926/ToDoLocal</a>
         ${state.__appInfo && state.__appInfo.dataFile ? `<div class="st-hint" style="word-break:break-all;margin-top:6px">数据文件：${esc(state.__appInfo.dataFile)}</div>` : ''}
@@ -1105,7 +1165,7 @@ function refreshDueEditor(taskId) {
   renderAll();
   if (!(detailEditor === 'due' && selectedId === taskId)) {
     const box = document.querySelector('.ed-pop[data-due-editor]');
-    if (box) box.innerHTML = `<div class="ed-head">截止日期</div>` + dueEditorInner(t);
+    if (box) { box.innerHTML = `<div class="ed-head">截止日期</div>` + dueEditorInner(t); positionMenu(); }
   }
 }
 function applyDueEditorTime(el) {
@@ -1195,7 +1255,7 @@ function openMiniAddDue(anchor) {
 }
 function refreshMiniAddDue() {
   const box = document.querySelector('.ed-pop[data-add-ed]');
-  if (box) box.innerHTML = miniDuePanelHTML();
+  if (box) { box.innerHTML = miniDuePanelHTML(); positionMenu(); }
 }
 
 /** 任务行内 / 详情行点击“提醒”后弹出的小框：截止前 N 小时 / 天 / 周（− / ＋ / 可手输）。 */
@@ -1226,7 +1286,7 @@ function refreshRemindEditor(taskId) {
   renderAll();
   if (!(detailEditor === 'remind' && selectedId === taskId)) {
     const box = document.querySelector('.ed-pop[data-remind-editor]');
-    if (box) box.innerHTML = `<div class="ed-head">提醒（截止前）</div>` + remindEditorInner(t);
+    if (box) { box.innerHTML = `<div class="ed-head">提醒（截止前）</div>` + remindEditorInner(t); positionMenu(); }
   }
 }
 function applyRemindEditor(el) {
@@ -1253,6 +1313,7 @@ function applyRemindPop() {
 
 /* ============================ 导出到 Excel ============================ */
 const EXCEL_BASE_HEADERS = [
+  { title: '完成情况', width: 10 },
   { title: '是否星标（重要）', width: 15 },
   { title: '待办标题', width: 38 },
   { title: '步骤', width: 42 },
@@ -1294,7 +1355,14 @@ function buildExcelRows() {
   for (const t of tasks) {
     const l = getList(t.listId);
     const steps = (t.steps || []).map((s, i) => `${i + 1}. ${s.title}${s.done ? ' ✔' : ''}`).join('\n');
+    const stepArr = t.steps || [];
+    // 完成情况：仅有主任务或仅一个步骤 → 1/0（未完成）、1/1（完成）；
+    // 有 N 个步骤完成 M 个 → N/M（总数/已完成数）。
+    const completion = stepArr.length <= 1
+      ? (t.completed ? '1/1' : '1/0')
+      : `${stepArr.length}/${stepArr.filter((s) => s.done).length}`;
     const row = [
+      { v: completion },
       { v: t.important ? '是' : '否' },
       { v: t.title || '' },
       { v: steps },
@@ -1391,7 +1459,7 @@ async function handleCommand(cmd, ds) {
     case 'sort':
       state.settings.sort = v; persist(); renderTasks(); showToast('排序已更新'); break;
     case 'toggle-completed':
-      state.settings.showCompleted = !state.settings.showCompleted; persist(); renderTasks(); break;
+      state.settings.showCompleted = !state.settings.showCompleted; persist(); renderTasks(); renderMini(); break;
     case 'clear-completed': {
       const n = state.tasks.filter((t) => t.completed).length;
       if (!n) { showToast('没有已完成的任务'); break; }
@@ -1409,7 +1477,7 @@ async function handleCommand(cmd, ds) {
       menuAt($('btnMore'), themeMenuHTML()); break;
     case 'settings':
       await openSettings(); break;
-    case 'rename-list': openListEditor(v); break;
+    case 'rename-list': expandSidebar(); openListEditor(v); break;
     case 'list-color': {
       const l = getList(ds.list); if (l) { l.color = v; persist(); renderAll(); }
       break;
@@ -1446,6 +1514,7 @@ async function handleCommand(cmd, ds) {
       showModal({
         title: '关于 To Do · 本地版', info: true, okText: '关闭',
         body: `类 Microsoft To Do 的离线版任务清单，无需联网。<br>
+          版本：<b>v${esc(info.version || '—')}</b><br>
           作者：<b>nsq4926</b><br>
           GitHub：<a href="#" data-act="open-github" style="color:var(--accent)">github.com/nsq4926/ToDoLocal</a><br>
           数据文件：<span style="word-break:break-all">${esc(info.dataFile)}</span>`,
@@ -1566,6 +1635,8 @@ async function handleAction(el, ev) {
       if (miniListStepsOpen.has(tid)) miniListStepsOpen.delete(tid); else miniListStepsOpen.add(tid);
       renderMini(); break;
     }
+    case 'mini-completed-toggle':
+      miniCompletedOpen = !miniCompletedOpen; renderMini(); break;
     case 'mini-toggle': toggleTask(selectedId); break;
     case 'mini-star': starTask(selectedId); break;
     case 'mini-step-toggle':
@@ -1624,7 +1695,7 @@ async function handleAction(el, ev) {
       break;
     }
     case 'toggle-completed':
-      state.settings.showCompleted = !state.settings.showCompleted; persist(); renderTasks(); break;
+      state.settings.showCompleted = !state.settings.showCompleted; persist(); renderTasks(); renderMini(); break;
     case 'completed-toggle':
       completedOpen = !completedOpen; renderTasks(); break;
     case 'list-menu': menuAt(el, listMenuHTML(el.dataset.list)); break;
@@ -1878,9 +1949,13 @@ function bindEvents() {
     if (e.target.closest('#modalMask')) return;
     const el = e.target.closest('[data-act]');
     if (el) { handleAction(el, e); return; }
-    // 点击任务列表空白处收起详情（点击项次本身由 data-act=select 展开）
-    if (e.target.closest('#taskScroll') && !e.target.closest('.task-item') && !e.target.closest('.completed-section')) {
-      if (selectedId) { selectedId = null; detailEditor = null; renderDetail(); }
+    // 点击空白处：收起添加任务右侧的设置小窗
+    if (!e.target.closest('#addBox')) closeAddOptions();
+    // 点击空白处：取消已选中的待办项次（不误伤详情面板、添加栏与菜单）
+    if (!miniMode && selectedId && !e.target.closest('#detail') && !e.target.closest('#addBox') && !e.target.closest('#popMenu') && !e.target.closest('.task-item')) {
+      selectedId = null; detailEditor = null;
+      document.querySelectorAll('.task-item.selected').forEach((x) => x.classList.remove('selected'));
+      renderDetail();
     }
   });
 
@@ -2640,10 +2715,23 @@ function renderMini() {
   $('miniListSub').textContent = m.sub;
   const all = currentTasks();
   const open = sortTasks(all.filter((t) => !t.completed));
-  const done = all.filter((t) => t.completed);
-  $('miniList').innerHTML = [...open, ...done].map(miniTaskHTML).join('') ||
-    '<div class="mini-empty">这里还没有任务<br>在上方输入框添加一项吧</div>';
-  $('miniFoot').textContent = `${open.length} 项待办 · ${done.length} 项已完成`;
+  const done = all.filter((t) => t.completed).sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
+  const showDone = state.settings.showCompleted && done.length > 0;
+  let listHTML = open.map(miniTaskHTML).join('');
+  if (showDone) {
+    const chev = miniCompletedOpen ? 'down' : 'right';
+    listHTML += `<div class="mini-completed">
+      <button class="mini-completed-head" data-act="mini-completed-toggle">
+        <svg class="ic ic-12"><use href="#i-${chev}"/></svg>
+        <span>已完成</span><span class="mini-completed-count">${done.length}</span>
+      </button>
+      <div class="mini-completed-list${miniCompletedOpen ? ' open' : ''}">${miniCompletedOpen ? done.map(miniTaskHTML).join('') : ''}</div>
+    </div>`;
+  }
+  if (!listHTML) listHTML = '<div class="mini-empty">这里还没有任务<br>在上方输入框添加一项吧</div>';
+  $('miniList').innerHTML = listHTML;
+  $('miniFoot').innerHTML = `<span>${open.length} 项待办 · ${done.length} 项已完成</span>` +
+    `<button class="footer-link mini-eye" data-act="toggle-completed" title="${state.settings.showCompleted ? '隐藏已完成' : '显示已完成'}">${ico('eye', 'ic ic-12')} ${state.settings.showCompleted ? '隐藏已完成' : '显示已完成'}</button>`;
   $('miniDetailInner').innerHTML = miniDetail ? renderMiniDetail() : '';
   $('miniPages').classList.toggle('show-detail', miniDetail);
 }
@@ -2668,7 +2756,7 @@ function addMiniTask() {
   const inp = $('miniAddInput');
   const title = inp.value.trim();
   if (!title) { inp.focus(); return; }
-  const extra = { title, order: newOrder(), listId: listIdOfView() || 'inbox' };
+  const extra = { title, order: newOrder(), listId: listIdOfView() || defaultListId() };
   if (view === 'upcoming' && !isSearching()) extra.dueDate = today();
   if (view === 'important' && !isSearching()) extra.important = true;
   if (view === 'planned' && !isSearching()) extra.dueDate = today();

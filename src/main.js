@@ -57,7 +57,7 @@ if (process.env.ELECTRON_RUN_AS_NODE && process.versions.electron) {
   process.exit(0);
 }
 
-const { app, BrowserWindow, ipcMain, Menu, Notification, dialog, session, shell, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Notification, dialog, session, shell, Tray, nativeImage, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -80,6 +80,22 @@ const LARGE = { width: 1280, height: 820 };
 const MINI = { width: 380, height: 620 };
 
 let win = null;
+// 大/小面板各自记住自己的窗口位置与大小（切换时互不覆盖），首次用默认尺寸并居中。
+let currentWinMode = 'large';
+let winModeInitialized = false;
+const modeBounds = { large: null, mini: null };
+
+/** 判断一组窗口边界是否仍落在某个显示器的工作区内（避免还原到已拔掉的屏幕）。 */
+function boundsOnScreen(b) {
+  try {
+    if (!b) return false;
+    return screen.getAllDisplays().some((d) => {
+      const a = d.workArea;
+      return b.x < a.x + a.width - 40 && b.x + b.width > a.x + 40
+        && b.y < a.y + a.height - 40 && b.y + b.height > a.y + 40;
+    });
+  } catch (_) { return true; }
+}
 let tray = null;
 let DATA_FILE = null;
 let isQuitting = false;
@@ -706,10 +722,23 @@ if (!lockAcquired && otherInstancePid) {
     ipcMain.on('win:mode', (_event, mode) => {
       if (!win || win.isDestroyed()) return;
       if (win.isMaximized()) win.unmaximize();
-      const s = mode === 'mini' ? MINI : LARGE;
-      win.setMinimumSize(mode === 'mini' ? 320 : 940, mode === 'mini' ? 420 : 560);
-      win.setSize(s.width, s.height);
-      win.center();
+      const target = mode === 'mini' ? 'mini' : 'large';
+      const firstCall = !winModeInitialized;
+      winModeInitialized = true;
+      // 首次（启动时应用上次的形态）直接用该形态的默认尺寸居中；之后切换才各自记住位置/大小。
+      if (!firstCall) { try { modeBounds[currentWinMode] = win.getBounds(); } catch (_) { /* 忽略取不到 */ } }
+      const saved = firstCall ? null : modeBounds[target];
+      const valid = saved && saved.width > 0 && saved.height > 0 && boundsOnScreen(saved);
+      if (target === 'mini') {
+        win.setMinimumSize(320, 420);
+        if (valid) win.setBounds({ x: saved.x, y: saved.y, width: Math.max(320, saved.width), height: Math.max(420, saved.height) });
+        else { win.setSize(MINI.width, MINI.height); win.center(); }
+      } else {
+        win.setMinimumSize(940, 560);
+        if (valid) win.setBounds({ x: saved.x, y: saved.y, width: Math.max(940, saved.width), height: Math.max(560, saved.height) });
+        else { win.setSize(LARGE.width, LARGE.height); win.center(); }
+      }
+      currentWinMode = target;
     });
 
     app.on('activate', () => {
