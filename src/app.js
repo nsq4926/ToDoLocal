@@ -18,7 +18,7 @@ const API = window.todoAPI || {
   },
   importData: async () => ({ ok: false }),
   notify: async (title, body) => console.log('[提醒]', title, body),
-  info: async () => ({ version: '1.3.0', dataFile: '浏览器预览模式（localStorage）', portable: false, autoStart: false }),
+  info: async () => ({ version: '1.3.1', dataFile: '浏览器预览模式（localStorage）', portable: false, autoStart: false }),
   win: () => {}, winMode: () => {}, isMaximized: async () => false, onMaximizedChange: () => {},
   onFlush: () => {}, onTrayAction: () => {},
   getAutoStart: async () => false, setAutoStart: async (v) => !!v,
