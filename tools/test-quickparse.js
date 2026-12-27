@@ -548,12 +548,13 @@ test('提前1周提醒 开会 12月31日10点', () => {
   assert.strictEqual(r.chips[1].label, '提前1周提醒');
 });
 
-test('开会 提前30分钟提醒：提醒位于尾部且无截止', () => {
+test('开会 提前30分钟提醒：无截止时丢弃相对提醒并保留原文', () => {
   const r = q('开会 提前30分钟提醒');
-  assert.strictEqual(r.title, '开会');
-  assert.strictEqual(r.remindOffsetMin, 30);
+  assert.strictEqual(r.title, '开会 提前30分钟提醒');
+  assert.strictEqual(r.remindOffsetMin, null);
   assert.strictEqual(r.remindAt, null);
   assert.strictEqual(r.dueDate, null);
+  assert.deepStrictEqual(r.chips, []);
 });
 
 test('9点提醒 吃药：今天9点已过，顺延明天9点', () => {
@@ -807,6 +808,42 @@ test('disabled: list 禁用时文本保留', () => {
   assert.strictEqual(r.title, '#工作 写周报');
   assert.strictEqual(r.listId, null);
   assert.deepStrictEqual(r.chips, []);
+});
+
+test('disabled: 尾部重要标记禁用后仍解析同侧 due', () => {
+  const r = q('交报告 明天15点 !', { disabled: ['important'] });
+  assert.strictEqual(r.title, '交报告 !');
+  assert.strictEqual(r.dueDate, '2026-12-28');
+  assert.strictEqual(r.dueTime, '15:00');
+  assert.strictEqual(r.important, false);
+  assert.deepStrictEqual(r.chips.map((c) => c.kind), ['due']);
+});
+
+test('disabled: 尾部列表禁用后仍解析同侧 due', () => {
+  const r = q('交报告 明天15点 #工作', { disabled: ['list'] });
+  assert.strictEqual(r.title, '交报告 #工作');
+  assert.strictEqual(r.dueDate, '2026-12-28');
+  assert.strictEqual(r.dueTime, '15:00');
+  assert.strictEqual(r.listId, null);
+  assert.deepStrictEqual(r.chips.map((c) => c.kind), ['due']);
+});
+
+test('边界未知或歧义 # 不阻断前置相对日期时间', () => {
+  for (const tail of ['#不存在', '#']) {
+    const r = q('交报告 明天15点 ' + tail);
+    assert.strictEqual(r.title, '交报告 ' + tail, tail);
+    assert.strictEqual(r.dueDate, '2026-12-28', tail);
+    assert.strictEqual(r.dueTime, '15:00', tail);
+    assert.deepStrictEqual(r.chips.map((c) => c.kind), ['due'], tail);
+  }
+});
+
+test('disabled: 头部禁用片段不阻断后续其它类别', () => {
+  const r = q('!重要 #工作 明天15点 交报告', { disabled: ['important', 'list'] });
+  assert.strictEqual(r.title, '!重要 #工作 交报告');
+  assert.strictEqual(r.dueDate, '2026-12-28');
+  assert.strictEqual(r.dueTime, '15:00');
+  assert.deepStrictEqual(r.chips.map((c) => c.kind), ['due']);
 });
 
 /* ============================ 标题清理与空标题回退 ============================ */

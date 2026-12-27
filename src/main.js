@@ -550,14 +550,19 @@ function showSystemNotification(payload, onClick) {
   }
 }
 
-/** 注册/注销全局快捷键；新快捷键注册失败时连同旧注册一起清空，返回失败原因。 */
+/** 注册/注销全局快捷键；新快捷键注册失败时保留旧快捷键并返回失败原因。 */
 function setGlobalShortcut(accelerator) {
   const next = typeof accelerator === 'string' ? accelerator.trim() : '';
-  if (shortcutAccelerator) {
-    try { globalShortcut.unregister(shortcutAccelerator); } catch (_) { /* 忽略 */ }
+  const prev = shortcutAccelerator || '';
+  if (!next) {
+    if (prev) {
+      try { globalShortcut.unregister(prev); } catch (_) { /* 忽略 */ }
+    }
     shortcutAccelerator = '';
+    return { ok: true, accelerator: '', error: null };
   }
-  if (!next) return { ok: true, accelerator: '', error: null };
+  if (prev && next === prev) return { ok: true, accelerator: prev, error: null };
+  // 先注册新键，成功后再注销旧键；失败时旧注册保持有效。
   let ok = false;
   try {
     ok = globalShortcut.register(next, () => {
@@ -566,11 +571,14 @@ function setGlobalShortcut(accelerator) {
       sendToRenderer('shortcut:focus-add');
     });
   } catch (err) {
-    return { ok: false, accelerator: '', error: err.message || '快捷键格式无效' };
+    return { ok: false, accelerator: prev, error: err.message || '快捷键格式无效' };
   }
   if (!ok) {
     try { globalShortcut.unregister(next); } catch (_) { /* 忽略 */ }
-    return { ok: false, accelerator: '', error: `快捷键 ${next} 注册失败，可能已被其他程序占用或格式无效` };
+    return { ok: false, accelerator: prev, error: `快捷键 ${next} 注册失败，可能已被其他程序占用或格式无效` };
+  }
+  if (prev) {
+    try { globalShortcut.unregister(prev); } catch (_) { /* 忽略 */ }
   }
   shortcutAccelerator = next;
   logLine(`已注册全局快捷键：${next}`);

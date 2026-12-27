@@ -137,6 +137,7 @@
           <div class="add-options hidden" id="addOptions"></div>
         </div>
         <div class="add-preview hidden" id="addPreview" aria-live="polite"></div>
+        <div class="search-filters hidden" id="searchFilters" role="group" aria-label="搜索筛选"></div>
 
         <div class="save-banner hidden" id="saveBanner" role="alert" data-act="save-retry"></div>
 
@@ -152,6 +153,7 @@
           <div class="empty-state hidden" id="emptyState"></div>
         </div>
 
+        <div class="bulk-bar hidden" id="bulkBar" role="region" aria-label="批量操作"></div>
         <div class="main-footer" id="mainFooter"></div>
       </div>
     </main>
@@ -185,8 +187,11 @@
         <svg class="ic ic-16" aria-hidden="true"><use href="#i-plus"/></svg>
         <input id="miniAddInput" type="text" placeholder="添加任务" aria-label="添加任务" autocomplete="off" spellcheck="false" maxlength="300">
         <button type="button" id="miniAddDue" class="mini-add-due" title="设置截止日期" aria-label="设置截止日期"><svg class="ic ic-14" aria-hidden="true"><use href="#i-calendar"/></svg></button>
+        <button type="button" id="miniAddRemind" class="mini-add-due" title="提醒我" aria-label="提醒我"><svg class="ic ic-14" aria-hidden="true"><use href="#i-bell"/></svg></button>
+        <button type="button" id="miniAddRepeat" class="mini-add-due" title="重复" aria-label="重复"><svg class="ic ic-14" aria-hidden="true"><use href="#i-repeat"/></svg></button>
         <button type="button" id="miniAddBtn" title="添加任务">添加</button>
       </div>
+      <div class="add-preview hidden" id="miniAddPreview" aria-live="polite"></div>
       <div class="mini-list" id="miniList"></div>
       <div class="mini-foot" id="miniFoot"></div>
     </div>
@@ -196,6 +201,11 @@
   </div>
 </div>
 
+<div class="cmd-overlay hidden" id="cmdOverlay"></div>
+<div class="cmd-palette hidden" id="cmdPalette" role="dialog" aria-modal="true" aria-label="命令面板">
+  <input class="cmd-input" id="cmdInput" type="text" placeholder="输入命令或任务标题…" aria-label="命令面板输入" autocomplete="off" spellcheck="false">
+  <div class="cmd-list" id="cmdList" role="listbox" aria-label="命令与任务"></div>
+</div>
 <div class="pop-menu hidden" id="popMenu"></div>
 <div class="toast" id="toast" role="status" aria-live="polite">
   <span class="toast-text" id="toastText"></span>
@@ -224,6 +234,8 @@
 </div>
 
 <script src="schedule.js"></script>
+<script src="quickparse.js"></script>
+<script src="search.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

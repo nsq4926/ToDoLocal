@@ -175,6 +175,9 @@ const UI_REPEATS = [
   { id: 'daily', label: '每天' },
   { id: 'weekly', label: '每周' },
   { id: 'monthly', label: '每月' },
+  { id: 'workdays', label: '工作日' },
+  { id: 'yearly', label: '每年' },
+  { id: 'custom', label: '自定义' },
 ];
 const SORTS = [
   ['manual', '我的顺序'],
@@ -183,6 +186,8 @@ const SORTS = [
   ['alpha', '按字母顺序'],
   ['created', '创建日期'],
 ];
+const SORT_IDS = SORTS.map((x) => x[0]);
+const SMART_VIEW_IDS = ['upcoming', 'important', 'planned', 'todaydone'];
 const BUCKETS = [
   { id: 'overdue', label: '已逾期', danger: true },
   { id: 'today', label: '今天' },
@@ -190,7 +195,16 @@ const BUCKETS = [
   { id: 'week', label: '7 天内' },
   { id: 'later', label: '更晚' },
   { id: 'remind', label: '仅设提醒' },
-  { id: 'none', label: '无日期' },
+  { id: 'none', label: '未设置日期' },
+];
+const MINI_REPEATS = [
+  { id: 'none', label: '不重复' },
+  { id: 'daily', label: '每天' },
+  { id: 'weekly', label: '每周' },
+  { id: 'monthly', label: '每月' },
+  { id: 'workdays', label: '工作日' },
+  { id: 'yearly', label: '每年' },
+  { id: 'custom', label: '自定义' },
 ];
 const REMIND_PRESETS = [
   { min: 0, label: '截止时' },
@@ -222,6 +236,34 @@ let state = null;
 let view = 'upcoming';
 let searchText = '';
 let selectedId = null;
+let selectedIds = new Set();
+let multiSelectActive = false;
+let lastClickedId = null;
+let lastListView = null;
+let parseDisabledKinds = new Set();
+let searchUI = { listId: '', status: 'all', important: false };
+let searchQueryCache = null;
+let undoStack = [];
+let lastSavedAt = null;
+let saveStateVisible = false;
+let saveStateTimer = null;
+let cmdOpen = false;
+let cmdOpener = null;
+let cmdItems = [];
+let cmdIndex = 0;
+let cmdQuery = '';
+let settingsOpening = false;
+let settingsOpenSeq = 0;
+let backupList = [];
+let backupListState = { loading: false, loaded: false, ok: false, dir: '', error: '' };
+let lastBackupAt = null;
+let globalShortcutState = { desired: '', ok: true, accelerator: '', registered: false, error: '', configured: false };
+let miniRemindCalOpen = false;
+let miniRemindView = null;
+let miniRemindDraft = { date: null, h: null, m: null };
+let toastRemaining = 0;
+let toastDeadline = 0;
+let toastPaused = false;
 let detailEditor = null;
 let dueView = null;
 let dueCalOpen = false;
@@ -266,6 +308,7 @@ let corruptBackupPath = '';
 let lastTrayJSON = '';
 let ctxTaskId = null;
 let ctxSub = null;
+let ctxSubParent = null;
 let ctxXY = { x: 0, y: 0 };
 let menuDesired = { x: 0, y: 0, anchor: null };
 let neuMenuEl = null;
@@ -284,8 +327,8 @@ let addRemind = { date: null, h: null, m: null };
 function emptyAddOpts() {
   return { due: null, dueTime: null, allDay: false, remindOffsetMin: null, remindAt: null, repeat: 'none' };
 }
-function resetAddOpts() { addOpts = emptyAddOpts(); addOptsView = null; addOptsCalOpen = false; }
-function resetMiniAddOpts() { miniAddOpts = emptyAddOpts(); miniView = null; miniCalOpen = false; }
+function resetAddOpts() { addOpts = emptyAddOpts(); addOptsView = null; addOptsCalOpen = false; parseDisabledKinds = new Set(); }
+function resetMiniAddOpts() { miniAddOpts = emptyAddOpts(); miniView = null; miniCalOpen = false; miniRemindCalOpen = false; miniRemindView = null; parseDisabledKinds = new Set(); }
 
 const DEFAULT_SETTINGS = {
   theme: 'paper', accent: 'blue', themeMode: 'fixed', fontScale: 'md',
@@ -293,6 +336,9 @@ const DEFAULT_SETTINGS = {
   upcoming: { n: 3, unit: 'day' }, trayList: 'upcoming',
   defaultDueTime: '17:00', defaultRemind: { n: 1, unit: 'day' },
   autoRemindOnDue: false, autoCompleteOnSteps: false,
+  groupByDate: 'auto', quickParse: true,
+  globalShortcut: 'CommandOrControl+Alt+T',
+  sortByView: { upcoming: 'due', important: 'due', planned: 'due', todaydone: 'due', list: 'manual' },
 };
 
 function defaultState() {
@@ -397,6 +443,19 @@ function normalizeSettings(raw) {
   st.miniMode = strictBool(rs.miniMode, false);
   st.autoRemindOnDue = strictBool(rs.autoRemindOnDue, false);
   st.autoCompleteOnSteps = strictBool(rs.autoCompleteOnSteps, false);
+  st.groupByDate = ['auto', 'on', 'off'].includes(rs.groupByDate) ? rs.groupByDate : 'auto';
+  st.quickParse = strictBool(rs.quickParse, true);
+  st.globalShortcut = typeof rs.globalShortcut === 'string' ? rs.globalShortcut.slice(0, 80) : 'CommandOrControl+Alt+T';
+  const sbv = { upcoming: 'due', important: 'due', planned: 'due', todaydone: 'due', list: st.sort };
+  if (rs.sortByView && typeof rs.sortByView === 'object' && !Array.isArray(rs.sortByView)) {
+    for (const key of Object.keys(rs.sortByView)) {
+      const val = rs.sortByView[key];
+      if (!SORT_IDS.includes(val)) continue;
+      if (key === 'list' || key.startsWith('list:')) sbv[key] = val;
+      else if (SMART_VIEW_IDS.includes(key) && val !== 'manual') sbv[key] = val;
+    }
+  }
+  st.sortByView = sbv;
   const up = rs.upcoming && typeof rs.upcoming === 'object' ? rs.upcoming : {};
   let un = Number(up.n);
   if (!Number.isFinite(un) || un < 1) un = 3;
@@ -571,13 +630,20 @@ async function doSave() {
   if (norm.ok) {
     const had = !!saveFailed;
     saveFailed = null;
+    lastSavedAt = Date.now();
+    saveStateVisible = true;
+    if (saveStateTimer) { clearTimeout(saveStateTimer); saveStateTimer = null; }
+    saveStateTimer = setTimeout(() => { saveStateVisible = false; updateSaveStateUI(); }, 2000);
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
     renderSaveBanner();
+    updateSaveStateUI();
     if (had) showToast('已恢复保存');
     try { pushTray(); } catch (_) { /* 忽略 */ }
   } else {
     saveFailed = { error: norm.error || '保存失败', at: Date.now() };
+    saveStateVisible = false;
     renderSaveBanner();
+    updateSaveStateUI();
     scheduleSaveRetry();
   }
   if (saveQueued) { saveQueued = false; doSave(); }
@@ -602,8 +668,14 @@ function flushSaveSync() {
   const norm = normalizeSaveResult(res);
   if (!norm.ok) {
     saveFailed = { error: norm.error || '保存失败', at: Date.now() };
+    saveStateVisible = false;
     renderSaveBanner();
+    updateSaveStateUI();
     scheduleSaveRetry();
+  } else {
+    lastSavedAt = Date.now();
+    saveStateVisible = true;
+    updateSaveStateUI();
   }
 }
 function renderSaveBanner() {
@@ -616,6 +688,23 @@ function renderSaveBanner() {
   }
   el.classList.remove('hidden');
   el.innerHTML = `${ico('alert', 'ic ic-16')}<span class="save-banner-text">保存失败：${esc(saveFailed.error)}（每 10 秒自动重试）</span><button type="button" class="link-btn is-accent" data-act="save-retry">立即重试</button>`;
+}
+function updateSaveStateUI() {
+  const el = $('detailSaveState');
+  if (!el) return;
+  if (saveFailed) {
+    el.className = 'detail-save is-failed';
+    el.innerHTML = `<button type="button" class="link-btn detail-save-btn" data-act="save-retry" title="${esc('保存失败：' + (saveFailed.error || '点击重试'))}">保存失败，点击重试</button>`;
+    return;
+  }
+  if (lastSavedAt && saveStateVisible) {
+    const d = new Date(lastSavedAt);
+    el.className = 'detail-save';
+    el.textContent = `已保存 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  } else {
+    el.className = 'detail-save is-faded';
+    el.textContent = lastSavedAt ? `已保存 ${pad2(new Date(lastSavedAt).getHours())}:${pad2(new Date(lastSavedAt).getMinutes())}` : '';
+  }
 }
 
 /* ============================ 配置 / 系统集成数据 ============================ */
@@ -652,10 +741,46 @@ function defaultListId() {
   return inbox ? inbox.id : state.lists[0].id;
 }
 function matchTask(t, q) {
-  const ql = String(q || '').toLowerCase();
-  if (!ql) return true;
-  const text = [t.title, t.note, ...((t.steps || []).map((s) => s.title))].join(' ').toLowerCase();
-  return text.includes(ql);
+  const raw = String(q == null ? '' : q).trim();
+  if (!raw) return true;
+  if (window.TodoSearch && state && Array.isArray(state.lists) && typeof TodoSearch.matchTask === 'function') {
+    try { return !!TodoSearch.matchTask(t, raw, state.lists, { now: new Date() }).matched; } catch (_) { /* 回退 */ }
+  }
+  const ql = raw.toLowerCase();
+  const l = state ? getList(t.listId) : null;
+  const text = [t.title, t.note, ...((t.steps || []).map((x) => x.title)), l ? l.name : ''].join(' ').toLowerCase();
+  return String(ql).split(/\s+/).filter(Boolean).every((tok) => text.includes(tok));
+}
+function getSearchQuery() {
+  if (!state) {
+    return { key: '', parsed: null, tokens: [], freeTokens: [], filters: { listIds: [], listQuery: '', listNameNoMatch: false, status: 'all', important: false, hasDue: false, hasRemind: false, hasSteps: false, hasNote: false } };
+  }
+  const key = [searchText, searchUI.listId || '', searchUI.status || 'all', searchUI.important ? '1' : '0', state.lists.map((l) => `${l.id}\u0001${l.name}`).join('\u0002')].join('\u0000');
+  if (searchQueryCache && searchQueryCache.key === key) return searchQueryCache;
+  let parsed = null;
+  if (window.TodoSearch && typeof TodoSearch.parseQuery === 'function') {
+    try { parsed = TodoSearch.parseQuery(searchText, state.lists, new Date()); } catch (_) { parsed = null; }
+  }
+  const baseFilters = parsed
+    ? Object.assign({}, parsed.filters, { listIds: (parsed.filters.listIds || []).slice() })
+    : { listIds: [], listQuery: '', listNameNoMatch: false, status: 'all', important: false, hasDue: false, hasRemind: false, hasSteps: false, hasNote: false };
+  if (searchUI.listId) {
+    if (getList(searchUI.listId)) { baseFilters.listIds = [searchUI.listId]; baseFilters.listNameNoMatch = false; }
+    else searchUI.listId = '';
+  }
+  if (searchUI.status === 'open' || searchUI.status === 'done') baseFilters.status = searchUI.status;
+  if (searchUI.important) baseFilters.important = true;
+  const trimmed = String(searchText || '').trim();
+  const freeTokens = parsed ? parsed.freeTokens.slice() : (trimmed ? trimmed.split(/\s+/).filter(Boolean) : []);
+  const tokens = parsed ? parsed.tokens.slice() : freeTokens.map((x) => x.toLowerCase());
+  searchQueryCache = { key, parsed, tokens, freeTokens, filters: baseFilters };
+  return searchQueryCache;
+}
+function highlightText(text) {
+  if (!isSearching() || !window.TodoSearch || typeof TodoSearch.highlight !== 'function') return esc(text);
+  const q = getSearchQuery();
+  if (!q.tokens.length) return esc(text);
+  try { return TodoSearch.highlight(String(text == null ? '' : text), q.tokens); } catch (_) { return esc(text); }
 }
 function upcomingWindowMs() {
   const u = (state && state.settings && state.settings.upcoming) || { n: 3, unit: 'day' };
@@ -676,8 +801,19 @@ const isUpcoming = (t) => !!(t && !t.completed && matchesUpcoming(t));
 function currentTasks() {
   if (!state) return [];
   if (isSearching()) {
-    const q = searchText.trim().toLowerCase();
-    return state.tasks.filter((t) => matchTask(t, q));
+    const q = getSearchQuery();
+    if (window.TodoSearch && typeof TodoSearch.filterAndSort === 'function') {
+      try {
+        const res = TodoSearch.filterAndSort(state.tasks, { tokens: q.tokens, filters: q.filters }, state.lists, { now: new Date() });
+        return res.map((r) => r.task);
+      } catch (_) { /* 回退 */ }
+    }
+    if (!q.tokens.length) return state.tasks.slice();
+    return state.tasks.filter((t) => {
+      const l = getList(t.listId);
+      const hay = [t.title, t.note, ...((t.steps || []).map((s) => s.title)), l ? l.name : ''].join(' ').toLowerCase();
+      return q.tokens.every((tok) => hay.includes(tok));
+    });
   }
   if (view === 'upcoming') return state.tasks.filter(matchesUpcoming);
   if (view === 'important') return state.tasks.filter((t) => t.important);
@@ -694,8 +830,7 @@ function smartCount(id) {
   if (id === 'todaydone') return state.tasks.filter((t) => t.completed && sameDay(t.completedAt)).length;
   return 0;
 }
-function sortTasks(arr) {
-  const mode = (state && state.settings && state.settings.sort) || 'manual';
+function sortTasksByMode(arr, mode) {
   const cmp = {
     manual: (a, b) => (a.order || 0) - (b.order || 0),
     created: (a, b) => (b.createdAt || 0) - (a.createdAt || 0),
@@ -709,18 +844,35 @@ function sortTasks(arr) {
   }[mode] || ((a, b) => (a.order || 0) - (b.order || 0));
   return arr.slice().sort(cmp);
 }
-function isGroupedView() {
-  return !isSearching() && (view === 'upcoming' || view === 'planned' || view === 'important');
+function sortTasks(arr) {
+  const mode = (state && state.settings && state.settings.sort) || 'manual';
+  return sortTasksByMode(arr, mode);
 }
-function sortForView(arr) {
-  if (isGroupedView() && (state.settings.sort === 'manual' || state.settings.sort === 'due')) {
-    return arr.slice().sort((a, b) => {
-      const ka = Number.isFinite(dueStamp(a)) ? dueStamp(a) : Infinity;
-      const kb = Number.isFinite(dueStamp(b)) ? dueStamp(b) : Infinity;
-      return ka - kb || (a.order || 0) - (b.order || 0);
-    });
+function sortModeFor(v) {
+  const s = state && state.settings;
+  if (!s) return 'manual';
+  const key = v || view;
+  const sbv = s.sortByView && typeof s.sortByView === 'object' ? s.sortByView : {};
+  if (Object.prototype.hasOwnProperty.call(sbv, key) && SORT_IDS.includes(sbv[key])) return sbv[key];
+  if (key.startsWith('list:')) {
+    if (SORT_IDS.includes(sbv.list)) return sbv.list;
+    return SORT_IDS.includes(s.sort) ? s.sort : 'manual';
   }
-  return sortTasks(arr);
+  if (SMART_VIEW_IDS.includes(key)) return 'due';
+  return 'manual';
+}
+function shouldGroup() {
+  if (!state || isSearching() || miniMode) return false;
+  if (view === 'todaydone') return false;
+  const mode = (state.settings && state.settings.groupByDate) || 'auto';
+  if (view === 'upcoming' || view === 'important' || view === 'planned') return mode !== 'off';
+  if (view.startsWith('list:')) return mode === 'on';
+  return false;
+}
+function isGroupedView() { return shouldGroup(); }
+function sortForView(arr) {
+  if (isSearching()) return arr.slice();
+  return sortTasksByMode(arr, sortModeFor(view));
 }
 function bucketOf(t) {
   if (!t || !t.dueDate) return t && t.remindAt ? 'remind' : 'none';
@@ -878,6 +1030,133 @@ function renderSidebar() {
   }).join('');
   syncCollapsed();
 }
+function renderSearchFilters() {
+  const el = $('searchFilters');
+  if (!el) return;
+  if (!isSearching() || !state) {
+    el.innerHTML = '';
+    el.classList.add('hidden');
+    return;
+  }
+  const q = getSearchQuery();
+  const filters = q.filters || {};
+  const parsedListNames = (filters.listIds || []).map((id) => { const l = getList(id); return l ? l.name : ''; }).filter(Boolean);
+  let listLabel = '全部';
+  if (searchUI.listId) {
+    const l = getList(searchUI.listId);
+    listLabel = l ? l.name : '全部';
+  } else if (parsedListNames.length) listLabel = parsedListNames.join('、');
+  else if (filters.listQuery) listLabel = filters.listQuery;
+  const effStatus = searchUI.status !== 'all' ? searchUI.status : filters.status;
+  const statusLabel = effStatus === 'open' ? '未完成' : effStatus === 'done' ? '已完成' : '全部';
+  const importantOn = !!(searchUI.important || filters.important);
+  el.innerHTML = `<button type="button" class="search-chip ${listLabel !== '全部' ? 'sel is-sel' : ''}" data-act="search-filter-list" aria-haspopup="menu" aria-expanded="false" aria-label="按列表筛选：${esc(listLabel)}">列表：${esc(listLabel)} <span aria-hidden="true">▾</span></button>
+    <button type="button" class="search-chip ${effStatus !== 'all' ? 'sel is-sel' : ''}" data-act="search-filter-status" aria-haspopup="menu" aria-expanded="false" aria-label="按状态筛选：${statusLabel}">状态：${statusLabel} <span aria-hidden="true">▾</span></button>
+    <button type="button" class="search-chip ${importantOn ? 'sel is-sel' : ''}" data-act="search-filter-important" aria-pressed="${importantOn}" aria-label="仅重要">仅重要</button>`;
+  el.classList.remove('hidden');
+}
+function searchListMenuHTML() {
+  const q = getSearchQuery();
+  const effListId = searchUI.listId || ((q.filters.listIds || []).length === 1 ? q.filters.listIds[0] : '');
+  const row = (value, label, color) => `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="search-list" data-value="${esc(value)}">
+    <span class="pm-icon mi-icon">${color ? `<span class="list-dot" style="background:${esc(color)};margin:0"></span>` : ico('tasks', 'ic ic-16')}</span>
+    <span class="pm-label">${esc(label)}</span>${effListId === value ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`;
+  return `<div class="pm-head m-head">按列表筛选</div>${row('', '全部列表', '')}` +
+    state.lists.map((l) => row(l.id, l.name, l.color)).join('');
+}
+function searchStatusMenuHTML() {
+  const q = getSearchQuery();
+  const effStatus = searchUI.status !== 'all' ? searchUI.status : (q.filters.status || 'all');
+  const row = (value, label) => `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="search-status" data-value="${value}">
+    <span class="pm-icon mi-icon">${ico('check-circle', 'ic ic-16')}</span><span class="pm-label">${label}</span>${effStatus === value ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`;
+  return `<div class="pm-head m-head">按状态筛选</div>${row('all', '全部')}${row('open', '未完成')}${row('done', '已完成')}`;
+}
+function refreshSearchResults() {
+  pruneSelectedIds();
+  renderHeader();
+  renderSearchFilters();
+  renderTasks();
+  renderFooter();
+  renderMini();
+}
+function splitSearchTokens(raw) {
+  const out = [];
+  let cur = '';
+  let quote = false;
+  for (const ch of String(raw || '')) {
+    if (ch === '"') { quote = !quote; cur += ch; continue; }
+    if (/\s/.test(ch) && !quote) {
+      if (cur) { out.push(cur); cur = ''; }
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+function stripSearchListTokens() {
+  const raw = searchText || '';
+  const tokens = splitSearchTokens(raw);
+  const kept = tokens.filter((tok) => !/^list:/i.test(tok));
+  const next = kept.join(' ');
+  const changed = next !== raw.trim();
+  searchText = next;
+  searchQueryCache = null;
+  const si = $('searchInput');
+  if (si) si.value = next;
+  const sc = $('searchClear');
+  if (sc) sc.classList.toggle('hidden', !next);
+  return changed;
+}
+function searchInAllLists() {
+  searchUI.listId = '';
+  stripSearchListTokens();
+  refreshSearchResults();
+}
+function stripSearchStatusTokens() {
+  const raw = searchText || '';
+  const tokens = splitSearchTokens(raw);
+  const kept = tokens.filter((tok) => !/^is:(done|completed|open|todo|!done)$/i.test(tok));
+  const next = kept.join(' ');
+  searchText = next;
+  searchQueryCache = null;
+  const si = $('searchInput');
+  if (si) si.value = next;
+  const sc = $('searchClear');
+  if (sc) sc.classList.toggle('hidden', !next);
+}
+function stripSearchImportantTokens() {
+  const raw = searchText || '';
+  const tokens = splitSearchTokens(raw);
+  const kept = tokens.filter((tok) => !/^is:(important|starred)$/i.test(tok));
+  const next = kept.join(' ');
+  searchText = next;
+  searchQueryCache = null;
+  const si = $('searchInput');
+  if (si) si.value = next;
+  const sc = $('searchClear');
+  if (sc) sc.classList.toggle('hidden', !next);
+}
+function createTaskFromSearch() {
+  const raw = String(searchText || '').trim();
+  const free = splitSearchTokens(raw).filter((tok) => !/^(list|is|has):/i.test(tok)).join(' ').trim();
+  const title = free || raw;
+  if (!title) return;
+  const task = mkTask(title, { listId: listIdOfView() || defaultListId(), order: newOrder() });
+  state.tasks.push(task);
+  clearSearchState();
+  clearSelection();
+  selectedId = task.id;
+  detailEditor = null;
+  lastClickedId = task.id;
+  persist();
+  renderAll();
+  if (!miniMode) {
+    const row = findTaskRow(task.id);
+    if (row && row.scrollIntoView) { try { row.scrollIntoView({ block: 'nearest' }); } catch (_) { /* 忽略 */ } }
+  }
+  showToast(`已创建任务「${title}」`);
+}
 function renderHeader() {
   if (!state) return;
   const m = pageMeta();
@@ -905,16 +1184,133 @@ function syncAddToolStates() {
     b.setAttribute('aria-expanded', String(open));
   });
 }
-function addEffectiveRemindAt() {
-  if (addOpts.due) {
-    if (addOpts.remindOffsetMin != null) {
-      const due = TS.dueStamp({ dueDate: addOpts.due, dueTime: addOpts.dueTime });
-      if (!Number.isFinite(due)) return null;
-      return TS.safeRemindAt(due, addOpts.remindOffsetMin, Date.now());
-    }
-    return addOpts.remindAt && new Date(addOpts.remindAt).getTime() > Date.now() ? addOpts.remindAt : null;
+function syncMiniAddToolStates() {
+  const panel = document.querySelector('.ed-pop[data-add-ed]');
+  const kind = panel ? panel.dataset.miniKind : '';
+  const dueBtn = $('miniAddDue');
+  if (dueBtn) {
+    const on = !!miniAddOpts.due;
+    dueBtn.classList.toggle('on', on);
+    dueBtn.classList.toggle('is-on', on);
+    dueBtn.setAttribute('aria-expanded', String(kind === 'due'));
   }
-  return addOpts.remindAt && new Date(addOpts.remindAt).getTime() > Date.now() ? addOpts.remindAt : null;
+  const remBtn = $('miniAddRemind');
+  if (remBtn) {
+    const on = miniAddOpts.due ? miniAddOpts.remindOffsetMin != null : !!miniAddOpts.remindAt;
+    remBtn.classList.toggle('on', on);
+    remBtn.classList.toggle('is-on', on);
+    remBtn.setAttribute('aria-expanded', String(kind === 'remind'));
+  }
+  const repBtn = $('miniAddRepeat');
+  if (repBtn) {
+    const on = miniAddOpts.repeat !== 'none';
+    repBtn.classList.toggle('on', on);
+    repBtn.classList.toggle('is-on', on);
+    repBtn.setAttribute('aria-expanded', String(kind === 'repeat'));
+  }
+}
+function effectiveRemindAtFor(opts) {
+  if (!opts) return null;
+  if (opts.due) {
+    if (opts.remindOffsetMin != null) {
+      const due = TS.dueStamp({ dueDate: opts.due, dueTime: opts.dueTime });
+      if (!Number.isFinite(due)) return null;
+      return TS.safeRemindAt(due, opts.remindOffsetMin, Date.now());
+    }
+    return opts.remindAt && new Date(opts.remindAt).getTime() > Date.now() ? opts.remindAt : null;
+  }
+  return opts.remindAt && new Date(opts.remindAt).getTime() > Date.now() ? opts.remindAt : null;
+}
+function addEffectiveRemindAt() { return effectiveRemindAtFor(addOpts); }
+function parseAddText(raw) {
+  if (!state || !raw || !String(raw).trim()) return null;
+  if (state.settings && state.settings.quickParse === false) return null;
+  if (!window.TodoQuickParse || typeof TodoQuickParse.parseQuickAdd !== 'function') return null;
+  try {
+    return TodoQuickParse.parseQuickAdd(String(raw), state.lists, new Date(), { disabled: Array.from(parseDisabledKinds) });
+  } catch (_) { return null; }
+}
+function effectiveAddOptions(raw, baseOpts) {
+  const base = baseOpts || emptyAddOpts();
+  const text = String(raw == null ? '' : raw);
+  const parsed = parseAddText(text);
+  const hasParsed = !!(parsed && parsed.title && String(parsed.title).trim() && (
+    parsed.dueDate || parsed.remindOffsetMin != null || parsed.remindAt || parsed.repeat !== 'none' || parsed.important || parsed.listId
+  ));
+  const manualDue = !!(base.due && TS.isValidDateStr(base.due));
+  const manualRemind = base.due ? (base.remindOffsetMin != null || !!base.remindAt) : !!base.remindAt;
+  const manualRepeat = !!(base.repeat && base.repeat !== 'none');
+  const title = hasParsed ? String(parsed.title).trim() : text.trim();
+  let dueDate = manualDue ? base.due : (hasParsed && parsed.dueDate ? parsed.dueDate : null);
+  let dueTime = null;
+  if (manualDue) {
+    dueTime = base.dueTime !== undefined ? base.dueTime : defaultDueTimeFor(dueDate);
+    if (dueTime && !TS.isValidTimeStr(dueTime)) dueTime = null;
+  } else if (dueDate) {
+    dueTime = hasParsed && parsed.dueDate ? (parsed.dueTime || null) : null;
+  }
+  let remindOffsetMin = null;
+  let remindAt = null;
+  if (base.due && base.remindOffsetMin != null) remindOffsetMin = base.remindOffsetMin;
+  else if (base.remindAt) remindAt = base.remindAt;
+  else if (hasParsed) {
+    if (parsed.remindOffsetMin != null) remindOffsetMin = parsed.remindOffsetMin;
+    else if (parsed.remindAt) remindAt = parsed.remindAt;
+  }
+  const repeat = manualRepeat ? base.repeat : (hasParsed && parsed.repeat && parsed.repeat !== 'none' ? parsed.repeat : 'none');
+  const important = hasParsed ? !!parsed.important : false;
+  const listId = hasParsed && parsed.listId ? parsed.listId : null;
+  return {
+    raw: text, title, parsed, hasParsed,
+    dueDate, dueTime, dueAllDay: !dueTime,
+    remindOffsetMin, remindAt,
+    repeat, important, listId,
+    manualDue, manualRemind, manualRepeat,
+    allDay: !!base.allDay,
+    chips: hasParsed && parsed && Array.isArray(parsed.chips) ? parsed.chips : [],
+  };
+}
+function parsedChipHTML(chip) {
+  const kind = chip && chip.kind ? chip.kind : 'info';
+  const icons = { due: 'calendar', remind: 'bell', repeat: 'repeat', important: 'star', list: 'folder' };
+  const label = chip && chip.label != null ? String(chip.label) : kind;
+  const aria = `取消识别：${label}`;
+  return `<span class="parse-chip add-pill" aria-label="${esc(label)}">${ico(icons[kind] || 'info', 'ic ic-12')}<span>${esc(label)}</span><button type="button" class="ib ib-sm pill-clear" data-act="parse-clear" data-kind="${esc(kind)}" aria-label="${esc(aria)}" title="${esc(aria)}">${ico('close', 'ic ic-12')}</button></span>`;
+}
+function manualDueChipHTML(opts) {
+  const timePart = opts.dueTime ? ` ${opts.dueTime}` : ' 全天';
+  return `<span class="parse-chip add-pill" aria-label="截止日期"><svg class="ic ic-12" aria-hidden="true"><use href="#i-calendar"/></svg><span>截止 ${esc(dueLabel(opts.due) + timePart)}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="due" aria-label="清除截止日期" title="清除截止日期">${ico('close', 'ic ic-12')}</button></span>`;
+}
+function manualRemindChipHTML(opts) {
+  const remOn = opts.due ? (opts.remindOffsetMin != null || !!opts.remindAt) : !!opts.remindAt;
+  if (!remOn) return '';
+  let remLabel;
+  if (opts.due && opts.remindOffsetMin != null) {
+    const eff = effectiveRemindAtFor(opts);
+    remLabel = eff ? `提醒 ${dtLabel(eff)}` : `提醒 ${formatOffsetLabel(opts.remindOffsetMin)}（已过）`;
+  } else if (opts.remindAt) remLabel = `提醒 ${dtLabel(opts.remindAt)}`;
+  else remLabel = '提醒';
+  return `<span class="parse-chip add-pill" aria-label="提醒"><svg class="ic ic-12" aria-hidden="true"><use href="#i-bell"/></svg><span>${esc(remLabel)}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="remind" aria-label="清除提醒" title="清除提醒">${ico('close', 'ic ic-12')}</button></span>`;
+}
+function manualRepeatChipHTML(opts) {
+  if (!opts.repeat || opts.repeat === 'none') return '';
+  return `<span class="parse-chip add-pill" aria-label="重复"><svg class="ic ic-12" aria-hidden="true"><use href="#i-repeat"/></svg><span>重复 ${esc(repeatLabelOf(opts.repeat))}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="repeat" aria-label="清除重复" title="清除重复">${ico('close', 'ic ic-12')}</button></span>`;
+}
+function addPillsHTML(raw, opts) {
+  const base = opts || emptyAddOpts();
+  const eff = effectiveAddOptions(raw, base);
+  const chipsByKind = {};
+  for (const c of eff.chips) if (c && c.kind && !chipsByKind[c.kind]) chipsByKind[c.kind] = c;
+  const pills = [];
+  if (eff.manualDue) pills.push(manualDueChipHTML(base));
+  else if (chipsByKind.due) pills.push(parsedChipHTML(chipsByKind.due));
+  if (eff.manualRemind) pills.push(manualRemindChipHTML(base));
+  else if (chipsByKind.remind) pills.push(parsedChipHTML(chipsByKind.remind));
+  if (eff.manualRepeat) pills.push(manualRepeatChipHTML(base));
+  else if (chipsByKind.repeat) pills.push(parsedChipHTML(chipsByKind.repeat));
+  if (chipsByKind.important) pills.push(parsedChipHTML(chipsByKind.important));
+  if (chipsByKind.list) pills.push(parsedChipHTML(chipsByKind.list));
+  return pills.filter(Boolean).join('');
 }
 function renderAddPreview() {
   if (!state) return;
@@ -928,28 +1324,28 @@ function renderAddPreview() {
     }
   }
   const box = $('addPreview');
-  if (!box) return;
-  const pills = [];
-  if (addOpts.due) {
-    const timePart = addOpts.dueTime ? ` ${addOpts.dueTime}` : ' 全天';
-    pills.push(`<span class="parse-chip add-pill">${ico('calendar', 'ic ic-12')}<span>截止 ${esc(dueLabel(addOpts.due) + timePart)}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="due" aria-label="清除截止日期" title="清除截止日期">${ico('close', 'ic ic-12')}</button></span>`);
+  if (box) {
+    const html = addPillsHTML(input ? input.value : '', addOpts);
+    box.innerHTML = html;
+    box.classList.toggle('hidden', !html);
   }
-  const hasRemind = addOpts.due ? addOpts.remindOffsetMin != null : !!addOpts.remindAt;
-  if (hasRemind) {
-    let remLabel;
-    if (addOpts.due && addOpts.remindOffsetMin != null) {
-      const eff = addEffectiveRemindAt();
-      remLabel = eff ? `提醒 ${dtLabel(eff)}` : `提醒 ${formatOffsetLabel(addOpts.remindOffsetMin)}（已过）`;
-    } else if (addOpts.remindAt) remLabel = `提醒 ${dtLabel(addOpts.remindAt)}`;
-    else remLabel = '提醒';
-    pills.push(`<span class="parse-chip add-pill">${ico('bell', 'ic ic-12')}<span>${esc(remLabel)}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="remind" aria-label="清除提醒" title="清除提醒">${ico('close', 'ic ic-12')}</button></span>`);
+  const miniInput = $('miniAddInput');
+  if (miniInput) {
+    const lid = listIdOfView();
+    if (lid) miniInput.placeholder = '添加任务';
+    else {
+      const l = getList(defaultListId());
+      miniInput.placeholder = l ? `添加到「${l.name}」` : '添加任务';
+    }
   }
-  if (addOpts.repeat !== 'none') {
-    pills.push(`<span class="parse-chip add-pill">${ico('repeat', 'ic ic-12')}<span>重复 ${esc(repeatLabelOf(addOpts.repeat))}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="repeat" aria-label="清除重复" title="清除重复">${ico('close', 'ic ic-12')}</button></span>`);
+  const mbox = $('miniAddPreview');
+  if (mbox) {
+    const mhtml = addPillsHTML(miniInput ? miniInput.value : '', miniAddOpts);
+    mbox.innerHTML = mhtml;
+    mbox.classList.toggle('hidden', !mhtml);
   }
-  box.innerHTML = pills.join('');
-  box.classList.toggle('hidden', pills.length === 0);
   syncAddToolStates();
+  syncMiniAddToolStates();
 }
 
 /* ============================ 渲染：任务行 ============================ */
@@ -988,7 +1384,7 @@ function stepsBlockHTML(t) {
     return `<div class="task-step step ${sd ? 'done is-done' : ''}" draggable="${t.completed ? 'false' : 'true'}" data-act="step-edit" data-id="${esc(t.id)}" data-sid="${esc(s.id)}">
       <span class="step-grip" aria-hidden="true">${ico('grip', 'ic ic-12')}</span>
       <button type="button" class="checkbox cb-sm ${sd ? 'done' : ''}" data-act="step-toggle" data-id="${esc(t.id)}" data-sid="${esc(s.id)}" role="checkbox" aria-checked="${sd}" ${t.completed ? 'disabled' : ''} aria-label="${sd ? '标记步骤为未完成' : '标记步骤为已完成'}：${esc(s.title)}" title="完成步骤">${tickSVG()}</button>
-      <span class="task-step-text step-title">${esc(s.title)}</span>
+      <span class="task-step-text step-title">${highlightText(s.title)}</span>
       <button type="button" class="step-del" data-act="step-del" data-id="${esc(t.id)}" data-sid="${esc(s.id)}" title="删除步骤" aria-label="删除步骤：${esc(s.title)}">${ico('close', 'ic ic-12')}</button>
     </div>`;
   }).join('');
@@ -1005,11 +1401,11 @@ function taskHTML(t) {
     ? `<button type="button" class="${dueCls.join(' ')}" data-act="edit-due-inline" data-id="${esc(t.id)}" title="修改截止日期" aria-label="截止日期：${esc(dueAriaText(t))}">${esc(dueDisplayText(t))}</button>`
     : '<span class="due-slot" aria-hidden="true" style="grid-column:3"></span>';
   const steps = t.steps || [];
-  const selected = selectedId === t.id;
+  const selected = selectedId === t.id || selectedIds.has(t.id);
   return `<div class="task-item ${t.completed ? 'done is-done' : ''} ${selected ? 'selected is-selected' : ''}" data-id="${esc(t.id)}" data-act="select" draggable="true" role="listitem">
     <button type="button" class="checkbox ${t.completed ? 'done' : ''}" data-act="toggle" data-id="${esc(t.id)}" role="checkbox" aria-checked="${t.completed}" aria-label="${t.completed ? '标记为未完成' : '标记为已完成'}：${esc(t.title)}" title="${t.completed ? '标记为未完成' : '标记为已完成'}">${tickSVG()}</button>
     <div class="task-body">
-      <div class="task-title" data-act="select">${esc(t.title)}</div>
+      <div class="task-title" data-act="select">${highlightText(t.title)}</div>
       ${taskSubHTML(t)}
     </div>
     ${dueBtn}
@@ -1020,8 +1416,20 @@ function taskHTML(t) {
 }
 function emptyStateHTML() {
   let m;
-  if (isSearching()) m = { icon: 'search', title: '没有找到匹配的任务', desc: '尝试使用其他关键词，或检查任务标题、步骤和备注。', action: '清除搜索', act: 'clear-search', view: '' };
-  else if (view === 'upcoming') m = { icon: 'clock', title: '近期没有到期任务', desc: '给任务加上截止日期后，会按设置的时间窗口自动出现在这里。', action: '查看全部任务', act: 'empty-view', view: 'list:' + defaultListId() };
+  if (isSearching()) {
+    const x = searchText.trim();
+    const q = getSearchQuery();
+    const hasListFilter = !!(searchUI.listId || (q && q.filters && (q.filters.listIds.length || q.filters.listQuery || q.filters.listNameNoMatch)));
+    return `<div class="empty-art">${ico('search', 'ic ic-32')}</div>
+      <div class="empty-title">没有找到『${esc(x)}』</div>
+      <div class="empty-desc">${hasListFilter ? '当前筛选范围内没有匹配任务，可以清除筛选或在全部列表中搜索。' : '尝试使用其他关键词，或检查任务标题、步骤、备注和列表名。'}</div>
+      <div class="empty-actions">
+        <button type="button" class="btn ghost empty-action" data-act="clear-search">清除搜索</button>
+        ${hasListFilter ? '<button type="button" class="btn ghost empty-action" data-act="search-in-all">在全部列表中搜索</button>' : ''}
+        <button type="button" class="btn ghost empty-action" data-act="create-search-task">新建任务『${esc(x)}』</button>
+      </div>`;
+  }
+  if (view === 'upcoming') m = { icon: 'clock', title: '近期没有到期任务', desc: '给任务加上截止日期后，会按设置的时间窗口自动出现在这里。', action: '查看全部任务', act: 'empty-view', view: 'list:' + defaultListId() };
   else if (view === 'important') m = { icon: 'star', title: '没有重要的任务', desc: '点击任务右侧的星标，即可将它标记为重要。', action: '查看即将到期', act: 'empty-view', view: 'upcoming' };
   else if (view === 'planned') m = { icon: 'calendar', title: '暂无计划', desc: '为任务设置截止日期或提醒后，会显示在这里。', action: '查看全部任务', act: 'empty-view', view: 'list:' + defaultListId() };
   else if (view === 'todaydone') m = { icon: 'check-circle', title: '今天还没有完成的任务', desc: '勾选完成的任务会在当天出现在这里，隔日自动清空。', action: '查看即将到期', act: 'empty-view', view: 'upcoming' };
@@ -1041,13 +1449,49 @@ function renderCompletedSection(done) {
   list.innerHTML = completedOpen ? done.map(taskHTML).join('') : '';
   list.classList.toggle('hidden', !completedOpen);
 }
+function orderedOpenTasks() {
+  if (!state) return [];
+  const all = currentTasks();
+  if (!isSearching() && view === 'todaydone') return [];
+  const openAll = all.filter((t) => !t.completed);
+  const open = isSearching() ? openAll : sortForView(openAll);
+  if (!shouldGroup()) return open;
+  const out = [];
+  for (const b of BUCKETS) {
+    for (const t of open) if (bucketOf(t) === b.id) out.push(t);
+  }
+  return out;
+}
+function bulkBarHTML() {
+  if (!state || miniMode) return '';
+  const ids = bulkIds();
+  const n = ids.length;
+  if (!(n > 1 || (multiSelectActive && n >= 1))) return '';
+  const allImportant = ids.length > 0 && ids.every((id) => { const t = getTask(id); return !!(t && t.important); });
+  return `<span class="bulk-count">已选 ${n} 项</span>
+    <button type="button" class="btn ghost" data-act="bulk-select-all">全选</button>
+    <button type="button" class="btn ghost" data-act="bulk-clear">取消选择</button>
+    <button type="button" class="btn ghost" data-act="bulk-complete">完成</button>
+    <button type="button" class="btn ghost" data-act="bulk-delete">删除</button>
+    <button type="button" class="btn ghost" data-act="bulk-move" aria-haspopup="menu">移动到…</button>
+    <button type="button" class="btn ghost" data-act="bulk-due" aria-haspopup="menu">设置截止…</button>
+    <button type="button" class="btn ghost" data-act="bulk-star">${allImportant ? '取消星标' : '星标'}</button>`;
+}
+function renderBulkBar() {
+  const el = $('bulkBar');
+  if (!el) return;
+  const html = bulkBarHTML();
+  el.innerHTML = html;
+  el.classList.toggle('hidden', !html);
+}
 function renderTasks() {
   if (!state) return;
+  pruneSelectedIds();
   const all = currentTasks();
   const todayDoneView = !isSearching() && view === 'todaydone';
   const openAll = todayDoneView ? [] : all.filter((t) => !t.completed);
   const done = all.filter((t) => t.completed).sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
-  const open = todayDoneView ? [] : sortForView(openAll);
+  const open = todayDoneView ? [] : (isSearching() ? openAll : sortForView(openAll));
   const tl = $('taskList');
   if (!tl) return;
   if (animateListOnce) {
@@ -1059,7 +1503,12 @@ function renderTasks() {
     tl.innerHTML = done.map(taskHTML).join('');
     $('completedSection').classList.add('hidden');
     $('completedList').innerHTML = '';
-  } else if (isGroupedView()) {
+  } else if (isSearching()) {
+    // 搜索态直接按相关度平铺展示（含已完成），不受「显示已完成」折叠影响
+    tl.innerHTML = all.map(taskHTML).join('');
+    $('completedSection').classList.add('hidden');
+    $('completedList').innerHTML = '';
+  } else if (shouldGroup()) {
     let html = '';
     for (const b of BUCKETS) {
       const items = open.filter((t) => bucketOf(t) === b.id);
@@ -1083,6 +1532,7 @@ function renderTasks() {
       empty.classList.add('hidden');
     }
   }
+  renderBulkBar();
 }
 function renderFooter() {
   if (!state) return;
@@ -1221,9 +1671,11 @@ function renderDetail() {
       </div>
     </div>
     <div class="detail-bottom"><span>创建于 ${new Date(t.createdAt).toLocaleDateString('zh-CN')}</span>
+      <span class="detail-save" id="detailSaveState"></span>
       <button type="button" class="d-delete" data-act="d-delete" title="删除任务" aria-label="删除任务">${ico('trash', 'ic ic-18')}</button></div>`;
   const ta = $('dTitle');
   if (ta) autoGrow(ta);
+  updateSaveStateUI();
 }
 function autoGrow(el) {
   if (!el) return;
@@ -1267,10 +1719,10 @@ function miniTaskHTML(t) {
   }
   if (t.dueDate) parts.push(`<button type="button" class="mini-ts-due ts-due ${overdue ? 'ts-overdue is-overdue' : ''}" data-act="edit-due-inline" data-id="${esc(t.id)}" title="修改截止日期">${ico('calendar', 'ic ic-12')} ${esc(dueDisplayText(t))}</button>`);
   if (t.remindAt) parts.push(`<button type="button" class="mini-ts-remind ts-remind" data-act="edit-remind-inline" data-id="${esc(t.id)}" title="修改提醒">${ico('bell', 'ic ic-12')} ${esc(dtLabel(t.remindAt))}</button>`);
-  return `<div class="mini-task ${t.completed ? 'done is-done' : ''}" data-id="${esc(t.id)}" data-act="mini-select">
+  return `<div class="mini-task ${t.completed ? 'done is-done' : ''} ${selectedId === t.id ? 'selected is-selected' : ''}" data-id="${esc(t.id)}" data-act="mini-select">
     <button type="button" class="checkbox ${t.completed ? 'done' : ''}" data-act="toggle" data-id="${esc(t.id)}" role="checkbox" aria-checked="${t.completed}" aria-label="${t.completed ? '标记为未完成' : '标记为已完成'}：${esc(t.title)}" title="完成">${tickSVG()}</button>
     <div class="mini-task-body">
-      <div class="mini-task-title">${esc(t.title)}</div>
+      <div class="mini-task-title">${highlightText(t.title)}</div>
       ${parts.length ? `<div class="mini-task-sub">${parts.join('')}</div>` : ''}
     </div>
     <button type="button" class="task-star ${t.important ? 'on is-on' : ''}" data-act="star" data-id="${esc(t.id)}" role="button" aria-pressed="${t.important}" aria-label="${t.important ? '取消重要标记' : '标记为重要'}" title="重要">${ico(t.important ? 'star-fill' : 'star', 'ic ic-18')}</button>
@@ -1299,9 +1751,10 @@ function renderMiniDetail() {
         <textarea class="mini-d-title" id="miniTitleInput" rows="1" spellcheck="false" maxlength="300" aria-label="任务标题">${esc(t.title)}</textarea>
         <button type="button" class="task-star ${t.important ? 'on is-on' : ''}" data-act="mini-star" role="button" aria-pressed="${t.important}" aria-label="${t.important ? '取消重要标记' : '标记为重要'}" title="重要">${ico(t.important ? 'star-fill' : 'star', 'ic ic-18')}</button>
       </div>
-      <div class="mini-d-row" data-act="edit-due-inline" data-id="${esc(t.id)}" data-mode="detail"><span class="dr-icon">${ico('calendar', 'ic ic-16')}</span><span class="dr-label">${t.dueDate ? esc(dueText(t)) + ' 到期' : '添加截止日期'}</span></div>
-      <div class="mini-d-row" data-act="edit-remind-inline" data-id="${esc(t.id)}"><span class="dr-icon">${ico('bell', 'ic ic-16')}</span><span class="dr-label">${t.remindAt ? esc(dtLabel(t.remindAt)) : '提醒我'}</span></div>
-      <div class="mini-d-row" style="cursor:default"><span class="dr-icon">${ico('move', 'ic ic-16')}</span><span class="dr-label">${l ? `<span class="list-dot" style="background:${esc(l.color)};margin-right:5px"></span>${esc(l.name)}` : '任务'}</span></div>
+      <div class="mini-d-row" data-act="edit-due-inline" data-id="${esc(t.id)}" data-mode="detail" role="button" tabindex="0" aria-label="修改截止日期"><span class="dr-icon">${ico('calendar', 'ic ic-16')}</span><span class="dr-label">${t.dueDate ? esc(dueText(t)) + ' 到期' : '添加截止日期'}</span></div>
+      <div class="mini-d-row" data-act="edit-remind-inline" data-id="${esc(t.id)}" role="button" tabindex="0" aria-label="修改提醒"><span class="dr-icon">${ico('bell', 'ic ic-16')}</span><span class="dr-label">${t.remindAt ? esc(dtLabel(t.remindAt)) : '提醒我'}</span></div>
+      <div class="mini-d-row" data-act="mini-edit-repeat" data-id="${esc(t.id)}" role="button" tabindex="0" aria-label="修改重复规则"><span class="dr-icon">${ico('repeat', 'ic ic-16')}</span><span class="dr-label">重复：${t.repeat !== 'none' ? esc(repeatLabelOf(t.repeat, t.repeatRule)) : '不重复'}</span></div>
+      <div class="mini-d-row" data-act="mini-edit-move" data-id="${esc(t.id)}" role="button" tabindex="0" aria-label="修改所属列表"><span class="dr-icon">${ico('move', 'ic ic-16')}</span><span class="dr-label">${l ? `<span class="list-dot" style="background:${esc(l.color)};margin-right:5px"></span>${esc(l.name)}` : '任务'}</span></div>
     </div>
     <div class="mini-d-card">
       <div class="mini-d-label">工作区 · ${ws.length} 项</div>
@@ -1380,8 +1833,10 @@ function applyMiniMode() {
 }
 function renderAll() {
   if (!state) return;
+  pruneSelectedIds();
   renderSidebar();
   renderHeader();
+  renderSearchFilters();
   renderAddPreview();
   renderTasks();
   renderFooter();
@@ -1922,12 +2377,45 @@ function ensureMiniView() {
   if (miniAddOpts.due && TS.isValidDateStr(miniAddOpts.due)) miniView = { y: +miniAddOpts.due.slice(0, 4), m: +miniAddOpts.due.slice(5, 7) - 1 };
   else { const d = new Date(); miniView = { y: d.getFullYear(), m: d.getMonth() }; }
 }
+function ensureMiniRemindView(selDate) {
+  if (miniRemindView) return;
+  const base = selDate && TS.isValidDateStr(selDate) ? selDate : today();
+  miniRemindView = { y: +base.slice(0, 4), m: +base.slice(5, 7) - 1 };
+}
+function syncMiniRemindDraftFromOpts() {
+  if (miniAddOpts.remindAt) {
+    const d = new Date(miniAddOpts.remindAt);
+    if (Number.isFinite(d.getTime())) {
+      miniRemindDraft = { date: dateStr(d), h: pad2(d.getHours()), m: pad2(d.getMinutes()), _init: true };
+      return miniRemindDraft;
+    }
+  }
+  miniRemindDraft = { date: null, h: null, m: null, _init: true };
+  return miniRemindDraft;
+}
+function ensureMiniRemindDraft(force) {
+  if (!force && miniRemindDraft && miniRemindDraft._init) return miniRemindDraft;
+  return syncMiniRemindDraftFromOpts();
+}
+function applyMiniAbsoluteReminder() {
+  if (!miniRemindDraft.date || !TS.isValidDateStr(miniRemindDraft.date)) return false;
+  const hh = pad2(clampInt(miniRemindDraft.h, 0, 23, 0));
+  const mm = pad2(clampInt(miniRemindDraft.m, 0, 59, 0));
+  const ms = new Date(`${miniRemindDraft.date}T${hh}:${mm}:00`).getTime();
+  if (!Number.isFinite(ms) || ms <= Date.now()) return false;
+  miniAddOpts.remindAt = new Date(ms).toISOString();
+  miniAddOpts.remindOffsetMin = null;
+  miniRemindDraft.h = hh;
+  miniRemindDraft.m = mm;
+  return true;
+}
 function miniDuePanelHTML() {
   ensureMiniView();
   const h = miniAddOpts.due && miniAddOpts.dueTime ? miniAddOpts.dueTime.split(':')[0] : '';
   const m = miniAddOpts.due && miniAddOpts.dueTime ? miniAddOpts.dueTime.split(':')[1] : '';
   const disabled = !miniAddOpts.due;
   return `<div class="ed-head">截止日期</div>
+    <div class="pk-quick">${QUICK_DATES.map((q) => `<button type="button" class="chip-btn ${miniAddOpts.due === quickDateValue(q[0]) ? 'is-on' : ''}" data-act="mini-quick" data-value="${q[0]}" aria-pressed="${miniAddOpts.due === quickDateValue(q[0])}">${q[1]}</button>`).join('')}</div>
     <div class="de-line">
       <button type="button" class="de-datebtn${miniAddOpts.due ? ' on' : ''}" data-act="mini-caltoggle">${ico('calendar', 'ic ic-14')} ${miniAddOpts.due ? esc(shortDate(miniAddOpts.due)) : '选择日期'} <span class="de-caret">▾</span></button>
       <span class="de-lbl">时间</span>
@@ -1937,16 +2425,80 @@ function miniDuePanelHTML() {
       <button type="button" class="chip-btn ${miniAddOpts.due && !miniAddOpts.dueTime ? 'is-on' : ''}" data-act="mini-all-day" ${disabled ? 'disabled' : ''} aria-pressed="${!!(miniAddOpts.due && !miniAddOpts.dueTime)}">全天</button>
     </div>
     ${miniCalOpen ? calendarHTML(miniView, miniAddOpts.due, 'mini-nav', 'mini-day', '', '') : ''}
+    ${miniAddOpts.due ? '<div class="ao-hint"><button type="button" class="link-btn" data-act="mini-clear">清除日期</button></div>' : ''}
     <div class="ed-hint">${miniAddOpts.due && !miniAddOpts.dueTime ? '全天任务按当天 23:59 截止' : (!miniAddOpts.due ? '先选择日期，再设置时间' : '')}</div>`;
 }
-function openMiniAddDue(anchor) {
-  miniView = null; miniCalOpen = false; ensureMiniView();
-  menuAt(anchor, `<div class="ed-pop ed-mini-due" data-add-ed="1">${miniDuePanelHTML()}</div>`);
+function miniRemindPanelHTML() {
+  if (miniAddOpts.due) {
+    const off = miniAddOpts.remindOffsetMin;
+    const parts = off === 0 ? { n: 1, unit: 'hour' } : (off != null ? offsetParts(off) : { n: 1, unit: 'hour' });
+    const unitOpts = REMIND_EDITOR_UNITS.map((u) => `<option value="${u.id}" ${u.id === parts.unit ? 'selected' : ''}>${u.label}</option>`).join('');
+    const presets = REMIND_PRESETS.map((p) => `<button type="button" class="chip-btn ${off === p.min ? 'is-on' : ''}" data-act="mini-remind-preset" data-min="${p.min}" aria-pressed="${off === p.min}">${p.label}</button>`).join('');
+    const eff = effectiveRemindAtFor(miniAddOpts);
+    const hint = off != null && !eff ? '按当前截止时间计算已过去，添加后不会生成提醒。' : (eff ? `提醒时间：${dtLabel(eff)}` : '相对截止日期计算，不生成已过去的时间。');
+    return `<div class="ed-head">提醒（截止前）</div>
+      <div class="pk-quick">${presets}</div>
+      <div class="de-time">
+        <span class="de-lbl">提前</span>
+        <input class="de-num" type="number" min="1" max="999" value="${parts.n}" data-act="mini-rem-n" aria-label="提前量">
+        <select class="de-sel" data-act="mini-rem-u" aria-label="提前单位">${unitOpts}</select>
+        <span>提醒</span>
+        <button type="button" class="btn ghost btn-sm" data-act="mini-remind-clear">不提醒</button>
+      </div>
+      <div class="ed-hint">${esc(hint)}</div>`;
+  }
+  const draft = ensureMiniRemindDraft();
+  if (miniRemindCalOpen) ensureMiniRemindView(draft.date);
+  const dateLabel = draft.date ? shortDate(draft.date) : '选择日期';
+  const disabled = !draft.date;
+  const cal = miniRemindCalOpen ? calendarHTML(miniRemindView, draft.date, 'mini-remind-nav', 'mini-remind-day', '', '') : '';
+  return `<div class="ed-head">提醒（绝对时间）</div>
+    <div class="pk-quick">
+      <button type="button" class="chip-btn" data-act="mini-remind-quick" data-kind="1h">1 小时后</button>
+      <button type="button" class="chip-btn" data-act="mini-remind-quick" data-kind="tomorrow9">明天 9:00</button>
+      <button type="button" class="btn ghost btn-sm" data-act="mini-remind-clear">不提醒</button>
+    </div>
+    <div class="de-line">
+      <button type="button" class="de-datebtn${draft.date ? ' on' : ''}" data-act="mini-remind-caltoggle">${ico('calendar', 'ic ic-14')} ${esc(dateLabel)} <span class="de-caret">▾</span></button>
+      <span class="de-lbl">时间</span>
+      <input class="de-tnum de-h" type="text" inputmode="numeric" maxlength="2" data-pad="2" data-act="mini-remind-h" data-min="0" data-max="23" value="${draft.h == null ? '' : esc(draft.h)}" ${disabled ? 'disabled' : ''} placeholder="--" aria-label="提醒时间：时">
+      <span class="de-colon">:</span>
+      <input class="de-tnum de-m" type="text" inputmode="numeric" maxlength="2" data-pad="2" data-act="mini-remind-m" data-min="0" data-max="59" value="${draft.m == null ? '' : esc(draft.m)}" ${disabled ? 'disabled' : ''} placeholder="--" aria-label="提醒时间：分">
+    </div>
+    ${cal}
+    <div class="ed-hint">${disabled ? '先选择日期，再设置时间；' : ''}不会生成已过去的时间。</div>`;
 }
-function refreshMiniAddDue() {
+function miniRepeatPanelHTML() {
+  return `<div class="ed-head">重复</div>
+    <div class="pk-quick">
+      ${MINI_REPEATS.map((r) => `<button type="button" class="chip-btn ${miniAddOpts.repeat === r.id ? 'is-on' : ''}" data-act="mini-repeat-set" data-value="${r.id}" aria-pressed="${miniAddOpts.repeat === r.id}">${r.label}</button>`).join('')}
+    </div>
+    <div class="ed-hint">重复任务完成后会按规则生成下一期。</div>`;
+}
+function miniAddPanelInnerHTML(kind) {
+  if (kind === 'due') return miniDuePanelHTML();
+  if (kind === 'remind') return miniRemindPanelHTML();
+  return miniRepeatPanelHTML();
+}
+function openMiniAddPanel(kind, anchor) {
+  if (kind === 'due') { miniView = null; miniCalOpen = false; ensureMiniView(); }
+  if (kind === 'remind') {
+    if (miniAddOpts.due) { miniRemindCalOpen = false; }
+    else { miniRemindCalOpen = false; miniRemindView = null; syncMiniRemindDraftFromOpts(); }
+  }
+  menuAt(anchor, `<div class="ed-pop ed-mini-due" data-add-ed="1" data-mini-kind="${esc(kind)}">${miniAddPanelInnerHTML(kind)}</div>`);
+  syncMiniAddToolStates();
+}
+function openMiniAddDue(anchor) { openMiniAddPanel('due', anchor); }
+function refreshMiniAddPopup() {
   const box = document.querySelector('.ed-pop[data-add-ed]');
-  if (box) { box.innerHTML = miniDuePanelHTML(); positionMenu(); }
+  if (!box) return;
+  const kind = box.dataset.miniKind || 'due';
+  box.innerHTML = miniAddPanelInnerHTML(kind);
+  positionMenu();
+  syncMiniAddToolStates();
 }
+function refreshMiniAddDue() { refreshMiniAddPopup(); }
 
 /* ============================ 菜单 / 弹层 ============================ */
 function showMenu(html, x, y, anchor = null) {
@@ -1962,6 +2514,11 @@ function showMenu(html, x, y, anchor = null) {
   menuDesired = { x, y, anchor };
   if (anchor && anchor.setAttribute) anchor.setAttribute('aria-expanded', 'true');
   positionMenu();
+  const first = m.querySelector('.pm-item:not(.pm-back):not([aria-disabled="true"]), [role="menuitemradio"]:not([aria-disabled="true"])')
+    || m.querySelector('.pm-item:not([aria-disabled="true"])');
+  if (first && typeof first.focus === 'function') {
+    try { first.focus({ preventScroll: true }); } catch (_) { /* 忽略 */ }
+  }
 }
 function menuAt(anchor, html) {
   if (!anchor || !anchor.getBoundingClientRect) { showMenu(html, 8, 8, anchor); return; }
@@ -1994,6 +2551,15 @@ function positionMenu() {
   }
   m.style.left = x + 'px'; m.style.top = y + 'px';
 }
+function replaceMenuHTML(html) {
+  const anchor = menuDesired.anchor;
+  if (anchor && anchor.isConnected && anchor.getBoundingClientRect) {
+    const r = anchor.getBoundingClientRect();
+    showMenu(html, r.left, r.bottom + 4, anchor);
+  } else {
+    showMenu(html, ctxXY.x, ctxXY.y, null);
+  }
+}
 function closeMenu(keepFocus) {
   const m = $('popMenu');
   const hadFocus = !!(m && m.contains(document.activeElement));
@@ -2009,13 +2575,39 @@ function pmItem(cmd, iconName, label, value = '', extra = '') {
   return `<div class="pm-item mi ${extra}" role="menuitem" tabindex="-1" data-cmd="${cmd}" data-value="${esc(value)}"><span class="pm-icon mi-icon">${ico(iconName, 'ic ic-16')}</span><span class="pm-label">${label}</span></div>`;
 }
 function moreMenuHTML() {
-  return `<div class="pm-head m-head">排序方式</div>${SORTS.map(([v, n]) =>
-    `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="sort" data-value="${v}"><span class="pm-icon mi-icon">${ico('sort', 'ic ic-16')}</span><span class="pm-label">${n}</span>${state.settings.sort === v ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`).join('')}
-    <div class="pm-sep m-sep"></div>
-    ${pmItem('toggle-completed', state.settings.showCompleted ? 'eye-off' : 'eye', state.settings.showCompleted ? '隐藏已完成任务' : '显示已完成任务')}
-    ${pmItem('clear-completed', 'check-circle', '清除已完成任务')}
-    <div class="pm-sep m-sep"></div>
-    ${pmItem('export-excel', 'excel', '导出到 Excel')}`;
+  const parent = (cmd, iconName, label) => `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="${cmd}"><span class="pm-icon mi-icon">${ico(iconName, 'ic ic-16')}</span><span class="pm-label">${label}</span><span class="pm-arrow mi-end mi-arrow">${ico('right', 'ic ic-14')}</span></div>`;
+  return [
+    parent('more-sort-sub', 'sort', '排序方式'),
+    parent('more-group-sub', 'flag', '分组'),
+    pmItem('toggle-completed', state.settings.showCompleted ? 'eye-off' : 'eye', state.settings.showCompleted ? '隐藏已完成任务' : '显示已完成任务'),
+    pmItem('clear-completed', 'check-circle', '清除已完成任务'),
+    parent('more-export-sub', 'export', '导出'),
+  ].join('');
+}
+function sortOptionsHTML(backCmd) {
+  const isList = view.startsWith('list:');
+  const cur = sortModeFor(view);
+  const back = `<div class="pm-item mi pm-back" role="menuitem" tabindex="-1" data-cmd="${backCmd}"><span class="pm-icon mi-icon">${ico('back', 'ic ic-16')}</span><span class="pm-label">返回</span></div>`;
+  if (isSearching()) {
+    return `${back}<div class="pm-head m-head">排序方式</div><div class="pm-item mi" role="menuitem" aria-disabled="true" tabindex="-1"><span class="pm-icon mi-icon">${ico('search', 'ic ic-16')}</span><span class="pm-label">搜索时按相关度排序</span></div>`;
+  }
+  const opts = SORTS.filter(([id]) => isList || id !== 'manual').map(([id, label]) =>
+    `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="sort" data-value="${id}"><span class="pm-icon mi-icon">${ico('sort', 'ic ic-16')}</span><span class="pm-label">${label}</span>${cur === id ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`).join('');
+  return `${back}<div class="pm-head m-head">排序方式</div>${opts}`;
+}
+function moreSortMenuHTML() { return sortOptionsHTML('more-main'); }
+function moreGroupMenuHTML() {
+  const cur = (state.settings && state.settings.groupByDate) || 'auto';
+  const back = `<div class="pm-item mi pm-back" role="menuitem" tabindex="-1" data-cmd="more-main"><span class="pm-icon mi-icon">${ico('back', 'ic ic-16')}</span><span class="pm-label">返回</span></div>`;
+  const opts = [['auto', '自动（智能视图分组）'], ['on', '开启（列表也分组）'], ['off', '关闭']].map(([value, label]) =>
+    `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="group-mode" data-value="${value}"><span class="pm-icon mi-icon">${ico('flag', 'ic ic-16')}</span><span class="pm-label">${label}</span>${cur === value ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`).join('');
+  return `${back}<div class="pm-head m-head">按日期分组</div>${opts}`;
+}
+function moreExportMenuHTML() {
+  const back = `<div class="pm-item mi pm-back" role="menuitem" tabindex="-1" data-cmd="more-main"><span class="pm-icon mi-icon">${ico('back', 'ic ic-16')}</span><span class="pm-label">返回</span></div>`;
+  return `${back}<div class="pm-head m-head">导出</div>
+    ${pmItem('export-excel', 'excel', '导出到 Excel')}
+    ${pmItem('export', 'export', '导出 JSON 备份')}`;
 }
 function listMenuHTML(id) {
   const l = getList(id); if (!l) return '';
@@ -2032,16 +2624,34 @@ function taskMenuHTML(id) {
   return [
     item('task-important', 'star', t.important ? '取消重要标记' : '标记为重要'),
     item('task-complete', 'check-circle', t.completed ? '标记为未完成' : '标记为已完成'),
-    '<div class="pm-sep m-sep"></div>',
-    item('task-due-today', 'today', '今天到期'),
-    item('task-due-tomorrow', 'calendar', '明天到期'),
-    '<div class="pm-sep m-sep"></div>',
-    item('task-new-list', 'plus', '根据此任务创建新列表'),
-    parent('task-move-sub', 'move', '将任务移动到…'),
-    parent('task-copy-sub', 'copy', '将任务复制到…'),
-    '<div class="pm-sep m-sep"></div>',
+    parent('task-due-sub', 'calendar', '截止日期'),
+    parent('task-organize-sub', 'move', '整理'),
     item('task-delete', 'trash', '删除任务', 'danger is-danger'),
   ].join('');
+}
+function taskDueSubMenuHTML(id) {
+  const t = getTask(id);
+  if (!t) return '';
+  const item = (cmd, iconName, label, value = '') => `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="${cmd}" data-task="${esc(id)}" data-value="${esc(value)}"><span class="pm-icon mi-icon">${ico(iconName, 'ic ic-16')}</span><span class="pm-label">${label}</span></div>`;
+  return `<div class="pm-item mi pm-back" role="menuitem" tabindex="-1" data-cmd="task-sub-back"><span class="pm-icon mi-icon">${ico('back', 'ic ic-16')}</span><span class="pm-label">返回</span></div>
+    <div class="pm-head m-head">截止日期</div>
+    ${item('task-due-today', 'today', '今天')}
+    ${item('task-due-tomorrow', 'calendar', '明天')}
+    ${item('task-due-weekend', 'calendar', '本周末')}
+    ${item('task-due-nextweek', 'calendar', '下周')}
+    ${item('task-due-pick', 'calendar', '选日期…')}`;
+}
+function taskOrganizeSubMenuHTML(id) {
+  const t = getTask(id);
+  if (!t) return '';
+  const item = (cmd, iconName, label) => `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="${cmd}" data-task="${esc(id)}"><span class="pm-icon mi-icon">${ico(iconName, 'ic ic-16')}</span><span class="pm-label">${label}</span></div>`;
+  const parent = (cmd, iconName, label) => `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="${cmd}" data-task="${esc(id)}"><span class="pm-icon mi-icon">${ico(iconName, 'ic ic-16')}</span><span class="pm-label">${label}</span><span class="pm-arrow mi-end mi-arrow">${ico('right', 'ic ic-14')}</span></div>`;
+  return `<div class="pm-item mi pm-back" role="menuitem" tabindex="-1" data-cmd="task-sub-back"><span class="pm-icon mi-icon">${ico('back', 'ic ic-16')}</span><span class="pm-label">返回</span></div>
+    <div class="pm-head m-head">整理</div>
+    ${item('task-rename', 'note', '重命名')}
+    ${item('task-new-list', 'plus', '根据此任务创建新列表')}
+    ${parent('task-move-sub', 'move', '将任务移动到…')}
+    ${parent('task-copy-sub', 'copy', '将任务复制到…')}`;
 }
 function taskSubMenuHTML(id, kind) {
   const t = getTask(id);
@@ -2053,6 +2663,24 @@ function taskSubMenuHTML(id, kind) {
       <span class="pm-label">${esc(l.name)}</span>
       ${t.listId === l.id ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`).join('');
 }
+function miniMoveMenuHTML(id) {
+  const t = getTask(id);
+  if (!t) return '';
+  return `<div class="pm-head m-head">移动到列表</div>` + state.lists.map((l) =>
+    `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="mini-move-list" data-task="${esc(id)}" data-value="${esc(l.id)}">
+      <span class="pm-icon mi-icon"><span class="list-dot" style="background:${esc(l.color)};margin:0"></span></span>
+      <span class="pm-label">${esc(l.name)}</span>
+      ${t.listId === l.id ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`).join('');
+}
+function miniRepeatMenuHTML(id) {
+  const t = getTask(id);
+  if (!t) return '';
+  return `<div class="pm-head m-head">重复</div>` + MINI_REPEATS.map((r) =>
+    `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="mini-set-repeat" data-task="${esc(id)}" data-value="${r.id}">
+      <span class="pm-icon mi-icon">${ico('repeat', 'ic ic-16')}</span>
+      <span class="pm-label">${r.label}</span>
+      ${t.repeat === r.id ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`).join('');
+}
 function miniViewMenuHTML() {
   const row = (val, label, iconName, color) => `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="mini-view" data-value="${esc(val)}">
     <span class="pm-icon mi-icon">${iconName === 'dot'
@@ -2060,13 +2688,187 @@ function miniViewMenuHTML() {
       : ico(iconName, 'ic ic-16')}</span>
     <span class="pm-label">${esc(label)}</span>
     ${view === val ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`;
+  const parent = (cmd, iconName, label) => `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="${cmd}"><span class="pm-icon mi-icon">${ico(iconName, 'ic ic-16')}</span><span class="pm-label">${label}</span><span class="pm-arrow mi-end mi-arrow">${ico('right', 'ic ic-14')}</span></div>`;
   return `<div class="pm-head m-head">切换视图</div>` +
     SMART.map((s) => row(s.id, s.label, s.icon, '')).join('') +
     `<div class="pm-sep m-sep"></div>` +
-    state.lists.map((l) => row('list:' + l.id, l.name, 'dot', l.color)).join('');
+    state.lists.map((l) => row('list:' + l.id, l.name, 'dot', l.color)).join('') +
+    `<div class="pm-sep m-sep"></div>` +
+    parent('mini-sort-sub', 'sort', '排序方式') +
+    pmItem('clear-completed', 'check-circle', '清除已完成') +
+    pmItem('mini-open-settings', 'settings', '设置…');
 }
 
 /* ============================ 设置弹窗 ============================ */
+function formatBackupSize(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+function formatBackupTime(ms) {
+  const d = new Date(ms);
+  if (!Number.isFinite(d.getTime())) return '';
+  return `${dateStr(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+function lastBackupText() {
+  if (lastBackupAt) return formatBackupTime(lastBackupAt);
+  if (backupList.length && backupList[0] && Number.isFinite(backupList[0].mtime)) return formatBackupTime(backupList[0].mtime);
+  return '暂无备份';
+}
+async function loadBackupList(force) {
+  if (backupListState.loading) {
+    if (force) backupListState.pendingForce = true;
+    return;
+  }
+  if (!force && backupListState.loaded) return;
+  backupListState = Object.assign({}, backupListState, { loading: true, error: '' });
+  const mask = $('settingsMask');
+  if (mask && !mask.classList.contains('hidden') && settingsTab === 'data') renderSettings();
+  if (typeof API.listBackups !== 'function') {
+    backupList = [];
+    backupListState = { loading: false, loaded: true, ok: false, dir: (appInfo && appInfo.backupsDir) || '', error: '当前环境不支持备份列表' };
+  } else {
+    try {
+      const res = await API.listBackups();
+      if (res && res.ok) {
+        backupList = Array.isArray(res.backups) ? res.backups.slice() : [];
+        backupListState = { loading: false, loaded: true, ok: true, dir: res.dir || (appInfo && appInfo.backupsDir) || '', error: '' };
+      } else {
+        backupList = [];
+        backupListState = { loading: false, loaded: true, ok: false, dir: (res && res.dir) || (appInfo && appInfo.backupsDir) || '', error: (res && res.error) || '读取备份列表失败' };
+      }
+    } catch (err) {
+      backupList = [];
+      backupListState = { loading: false, loaded: true, ok: false, dir: (appInfo && appInfo.backupsDir) || '', error: (err && err.message) || '读取备份列表失败' };
+    }
+  }
+  if (backupList.length) {
+    let newest = 0;
+    for (const b of backupList) if (b && Number.isFinite(b.mtime) && b.mtime > newest) newest = b.mtime;
+    if (newest && (!lastBackupAt || newest > lastBackupAt)) lastBackupAt = newest;
+  }
+  const mask2 = $('settingsMask');
+  if (mask2 && !mask2.classList.contains('hidden') && settingsTab === 'data') renderSettings();
+  if (backupListState.pendingForce) {
+    backupListState.pendingForce = false;
+    loadBackupList(true);
+  }
+}
+function globalShortcutStatusText() {
+  const st = globalShortcutState || {};
+  if (!st.desired) return '未启用（留空即关闭）';
+  if (st.ok && st.accelerator) return `已注册：${st.accelerator}`;
+  if (st.ok && !st.desired) return '未启用（留空即关闭）';
+  if (st.error) return `注册失败：${st.error}`;
+  return '未启用';
+}
+async function applyGlobalShortcut(accelerator) {
+  const value = accelerator == null ? '' : String(accelerator).trim();
+  let res;
+  try {
+    if (typeof API.setGlobalShortcut === 'function') res = await API.setGlobalShortcut(value);
+    else res = { ok: false, error: '当前环境不支持全局快捷键' };
+  } catch (err) {
+    res = { ok: false, error: (err && err.message) || '调用失败' };
+  }
+  const ok = !!(res && res.ok);
+  globalShortcutState = {
+    desired: value,
+    ok,
+    accelerator: ok ? String(res.accelerator || '') : String((res && res.accelerator) || ''),
+    registered: ok && !!res.accelerator,
+    error: ok ? '' : String((res && res.error) || '注册失败'),
+    configured: true,
+  };
+  // 注册失败时保留原设置，避免把不可用的快捷键写进 data.json
+  if (state && ok) state.settings.globalShortcut = value;
+  return res && typeof res === 'object' ? res : { ok: false, error: '调用失败' };
+}
+async function initGlobalShortcut() {
+  const acc = state && typeof state.settings.globalShortcut === 'string' ? state.settings.globalShortcut : '';
+  if (!acc) {
+    globalShortcutState = { desired: '', ok: true, accelerator: '', registered: false, error: '', configured: true };
+    try { if (typeof API.setGlobalShortcut === 'function') await API.setGlobalShortcut(''); } catch (_) { /* 忽略 */ }
+    return;
+  }
+  const res = await applyGlobalShortcut(acc);
+  if (res && res.ok === false && !initGlobalShortcut._warned) {
+    initGlobalShortcut._warned = true;
+    showToast(`全局快捷键注册失败：${(res && res.error) || '未知原因'}`);
+  }
+}
+async function applyGlobalShortcutFromSettings(valueOverride) {
+  const input = $('stGlobalShortcut');
+  const val = valueOverride !== undefined ? valueOverride : (input ? input.value.trim() : (state.settings.globalShortcut || ''));
+  const res = await applyGlobalShortcut(val);
+  if (res && res.ok) persist();
+  renderSettings();
+  const el = $('stGlobalShortcut');
+  if (el) { try { el.focus({ preventScroll: true }); } catch (_) { /* 忽略 */ } }
+  const ok = !!(res && res.ok);
+  if (ok) showToast(val ? `全局快捷键已注册：${val}` : '已关闭全局快捷键');
+  else showToast(`全局快捷键注册失败：${(res && res.error) || '未知原因'}`);
+  return res;
+}
+async function syncRuntimeAfterDataReplace() {
+  const wantMini = !!state.settings.miniMode;
+  const changed = wantMini !== miniMode;
+  miniMode = wantMini;
+  applyMiniMode();
+  if (changed) { try { API.winMode(miniMode ? 'mini' : 'large'); } catch (_) { /* 忽略 */ } }
+  try { if (typeof initGlobalShortcut === 'function') await initGlobalShortcut(); } catch (_) { /* 忽略 */ }
+}
+async function restoreBackupByName(name) {
+  if (!name) { showToast('缺少备份文件名'); return; }
+  let r;
+  try { r = await API.readBackup(name); }
+  catch (err) { showToast('读取备份失败：' + ((err && err.message) || '未知错误')); return; }
+  if (!r || !r.ok) { showToast('读取备份失败：' + ((r && r.error) || '未知错误')); return; }
+  let raw;
+  try { raw = JSON.parse(r.content); } catch (_) { raw = null; }
+  const parsed = normalize(raw);
+  if (!parsed) { showToast('恢复失败：备份格式不正确'); return; }
+  const stats = {
+    tasks: parsed.tasks.length,
+    lists: parsed.lists.length,
+    completed: parsed.tasks.filter((t) => t.completed).length,
+    remind: parsed.tasks.filter((t) => !!t.remindAt).length,
+    current: state.tasks.length,
+  };
+  showModal({
+    title: '从备份恢复',
+    body: `将用备份 <b>${esc(name)}</b> 恢复 <b>${stats.tasks}</b> 条任务、<b>${stats.lists}</b> 个列表（已完成 ${stats.completed} 条、带提醒 ${stats.remind} 条）。<br>将覆盖当前 <b>${stats.current}</b> 条任务与列表，恢复前会自动备份当前数据。${stats.tasks === 0 ? '<br><br><b>该备份不含任何任务，恢复后会清空当前所有任务。</b>' : ''}`,
+    okText: '恢复并覆盖',
+    onOk: async () => {
+      let backup = { ok: false, error: '' };
+      try {
+        if (typeof API.backupNow === 'function') backup = (await API.backupNow('restore', stateForSave())) || { ok: false, error: '' };
+      } catch (err) { backup = { ok: false, error: (err && err.message) || '' }; }
+      if (backup && backup.ok) lastBackupAt = Date.now();
+      state = parsed;
+      undoStack = [];
+      selectedId = null; selectedIds = new Set(); multiSelectActive = false; lastClickedId = null;
+      detailEditor = null; miniDetail = false;
+      expandedSteps = new Set();
+      clearSearchState();
+      if (!view || (view.startsWith('list:') && !getList(view.slice(5)))) view = 'upcoming';
+      if (view === 'myday') view = 'upcoming';
+      if (!view.startsWith('list:') && !SMART_VIEW_IDS.includes(view)) view = 'upcoming';
+      applyTheme();
+      syncCollapsed();
+      await syncRuntimeAfterDataReplace();
+      persist();
+      animateListOnce = true;
+      renderAll();
+      backupListState.loaded = false;
+      if (settingsTab === 'data' && !$('settingsMask').classList.contains('hidden')) loadBackupList(true);
+      if (backup && backup.ok) showToast('已从备份恢复（已自动备份当前数据）');
+      else if (backup && backup.error) showToast(`已从备份恢复（自动备份失败：${backup.error}）`);
+      else showToast('已从备份恢复');
+    },
+  });
+}
 function settingsHTML() {
   const s = state.settings;
   const tabs = [
@@ -2112,6 +2914,20 @@ function behaviorSettingsHTML(s) {
       <div class="st-hint">开启后按默认提醒提前量生成，永不生成已过去的时间；默认关闭。</div>
       <div class="st-row st-row-between"><span>勾选全部步骤时自动完成任务</span>${sw('autoCompleteOnSteps', !!s.autoCompleteOnSteps, '勾选全部步骤时自动完成任务')}</div>
       <div class="st-hint">关闭时，步骤全部勾选不会自动完成主任务。</div>
+      <div class="st-row st-row-between"><span>输入时识别日期</span>${sw('quickParse', s.quickParse !== false, '输入时识别日期')}</div>
+      <div class="st-hint">在添加框里自动识别截止、提醒、重复、重要和 #列表；预览中可单独取消。</div>
+    </div>
+    <div class="st-group"><div class="st-title">全局快捷键</div>
+      <div class="st-row st-shortcut-row"><span>唤起窗口</span>
+        <input class="inp" id="stGlobalShortcut" type="text" value="${esc(s.globalShortcut == null ? '' : s.globalShortcut)}" placeholder="CommandOrControl+Alt+T" aria-label="全局快捷键" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="st-actions" style="margin-top:8px">
+        <button type="button" class="btn ghost" data-act="global-shortcut-apply">应用</button>
+        <button type="button" class="btn ghost" data-act="global-shortcut-reset">恢复默认</button>
+        <button type="button" class="btn ghost" data-act="global-shortcut-clear">清空</button>
+      </div>
+      <div class="st-hint" id="globalShortcutStatus" role="status">${esc(globalShortcutStatusText())}</div>
+      <div class="st-hint">留空即关闭；唤起后显示窗口并把光标放进添加框。</div>
     </div>
     <div class="st-group"><div class="st-title">窗口与启动</div>
       <div class="st-row st-row-between"><span>点击关闭按钮</span><div class="seg-wide" role="group" aria-label="点击关闭按钮">
@@ -2143,15 +2959,32 @@ function behaviorSettingsHTML(s) {
 }
 function dataSettingsHTML() {
   const info = appInfo || {};
-  const backupsHint = info.backupsDir ? `备份目录：${esc(info.backupsDir)}` : '';
+  const dir = backupListState.dir || info.backupsDir || '';
+  const backupsHint = dir ? `备份目录：${esc(dir)}` : '';
   const canOpenDir = typeof API.openBackupsDir === 'function';
+  let listHtml;
+  if (backupListState.loading) {
+    listHtml = '<div class="backup-row backup-empty">正在读取备份列表…</div>';
+  } else if (backupListState.error) {
+    listHtml = `<div class="backup-row backup-empty">${esc(backupListState.error)}</div>`;
+  } else if (!backupList.length) {
+    listHtml = '<div class="backup-row backup-empty">暂无备份文件</div>';
+  } else {
+    listHtml = backupList.map((b) => {
+      const name = String((b && b.name) || '');
+      const meta = [formatBackupSize(b && b.size), formatBackupTime(b && b.mtime)].filter(Boolean).join(' · ');
+      return `<div class="backup-row"><span class="backup-name" title="${esc(name)}">${esc(name)}</span><span class="backup-meta">${esc(meta)}</span><button type="button" class="btn ghost btn-sm" data-act="restore-backup" data-name="${esc(name)}" aria-label="从备份恢复：${esc(name)}">恢复</button></div>`;
+    }).join('');
+  }
   return `<div class="st-group"><div class="st-title">数据备份</div>
-      <div class="st-actions">
+      <div class="st-row st-row-between"><span>上次备份时间</span><span>${esc(lastBackupText())}</span></div>
+      <div class="st-actions" style="margin-top:8px">
         <button type="button" class="btn ghost" data-act="settings-export">导出数据备份</button>
         <button type="button" class="btn ghost" data-act="settings-import">导入数据备份</button>
         ${canOpenDir ? '<button type="button" class="btn ghost" data-act="open-backups-dir">打开备份目录</button>' : ''}
       </div>
-      <div class="st-hint">导入前会自动备份当前数据，并先显示将导入的任务 / 列表数量。${backupsHint ? '<br>' + backupsHint : ''}</div>
+      <div class="backup-list" aria-label="备份列表">${listHtml}</div>
+      <div class="st-hint">每条备份显示文件名、大小与时间，可直接恢复；恢复与导入前都会自动备份当前数据，并先显示数量预览。${backupsHint ? '<br>' + backupsHint : ''}</div>
       ${corruptBackupPath ? `<div class="st-hint">损坏数据文件备份：<span style="word-break:break-all">${esc(corruptBackupPath)}</span></div>` : ''}
     </div>
     <div class="st-group"><div class="st-actions"><button type="button" class="btn danger" data-act="settings-clear">清空所有数据</button></div>
@@ -2181,12 +3014,20 @@ function renderSettings(keepScroll = true) {
   body.scrollTop = keepScroll ? top : 0;
 }
 async function openSettings() {
+  const seq = ++settingsOpenSeq;
+  settingsOpening = true;
   settingsOpener = document.activeElement;
   closeMenu();
   closeAddOptions();
   await refreshAutoStart();
+  if (seq !== settingsOpenSeq) { settingsOpening = false; return; }
   try { if (typeof API.info === 'function') appInfo = await API.info(); } catch (_) { /* 忽略 */ }
+  if (seq !== settingsOpenSeq) { settingsOpening = false; return; }
   await loadWinConfig();
+  if (seq !== settingsOpenSeq) { settingsOpening = false; return; }
+  await loadBackupList(true);
+  if (seq !== settingsOpenSeq) { settingsOpening = false; return; }
+  settingsOpening = false;
   renderSettings(false);
   const mask = $('settingsMask');
   if (mask) mask.classList.remove('hidden');
@@ -2196,6 +3037,8 @@ async function openSettings() {
   }, 0);
 }
 function closeSettings() {
+  settingsOpenSeq++;
+  settingsOpening = false;
   const mask = $('settingsMask');
   if (mask) mask.classList.add('hidden');
   const op = settingsOpener;
@@ -2224,13 +3067,15 @@ function setAccent(value) {
 }
 function toggleSetting(key) {
   if (key === 'autostart') { toggleAutoStart(); return; }
-  if (!['autoRemindOnDue', 'autoCompleteOnSteps'].includes(key)) return;
+  if (!['autoRemindOnDue', 'autoCompleteOnSteps', 'quickParse'].includes(key)) return;
   state.settings[key] = !state.settings[key];
   persist();
   renderSettings();
   const btn = document.querySelector(`#settingsBody [data-act="toggle-setting"][data-key="${key}"]`);
   if (btn) btn.focus({ preventScroll: true });
-  showToast(`${key === 'autoRemindOnDue' ? '添加截止时默认提醒' : '全部步骤完成时自动完成任务'}：${state.settings[key] ? '已开启' : '已关闭'}`);
+  const label = key === 'autoRemindOnDue' ? '添加截止时默认提醒' : (key === 'quickParse' ? '输入时识别日期' : '全部步骤完成时自动完成任务');
+  showToast(`${label}：${state.settings[key] ? '已开启' : '已关闭'}`);
+  if (key === 'quickParse') renderAddPreview();
 }
 async function toggleAutoStart() {
   try {
@@ -2276,6 +3121,30 @@ function closeModal() {
     try { op.focus({ preventScroll: true }); } catch (_) { /* 忽略 */ }
   }
 }
+function scheduleToastHide(ms) {
+  clearTimeout(toastTimer);
+  const dur = Math.max(0, Number(ms) || 0);
+  toastRemaining = dur;
+  toastDeadline = Date.now() + dur;
+  toastTimer = setTimeout(() => hideToast(), dur);
+}
+function pauseToast() {
+  const el = $('toast');
+  if (!el || !el.classList.contains('show')) return;
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+    toastRemaining = Math.max(0, toastDeadline - Date.now());
+  }
+  toastPaused = true;
+}
+function resumeToast() {
+  const el = $('toast');
+  if (!toastPaused) return;
+  toastPaused = false;
+  if (!el || !el.classList.contains('show')) return;
+  scheduleToastHide(toastRemaining > 0 ? toastRemaining : 1200);
+}
 function showToast(text, opts) {
   opts = opts || {};
   const el = $('toast');
@@ -2295,12 +3164,14 @@ function showToast(text, opts) {
     }
   }
   el.classList.add('show', 'is-show');
-  clearTimeout(toastTimer);
+  toastPaused = false;
   const dur = Number(opts.duration) > 0 ? Number(opts.duration) : (opts.action ? 5000 : 2600);
-  toastTimer = setTimeout(() => hideToast(), dur);
+  scheduleToastHide(dur);
 }
 function hideToast() {
   clearTimeout(toastTimer);
+  toastTimer = null;
+  toastPaused = false;
   const el = $('toast');
   if (el) el.classList.remove('show', 'is-show');
   toastActionFn = null;
@@ -2323,36 +3194,90 @@ function trapFocus(container, e) {
 function newOrder() {
   return state.tasks.reduce((m, t) => Math.max(m, Number(t.order) || 0), 0) + 1;
 }
-function buildTaskFromAdd(title, opts, listOverride) {
-  const opt = opts || {};
+function pushUndo(label) {
+  if (!state) return;
+  try {
+    const snapshot = deepClone({ tasks: state.tasks, lists: state.lists });
+    undoStack.push({ label: label || '操作', snapshot, stateRef: state });
+    while (undoStack.length > 50) undoStack.shift();
+  } catch (_) { /* 忽略 */ }
+}
+function undo() {
+  if (!state) return false;
+  let rec = null;
+  while (undoStack.length) {
+    const top = undoStack[undoStack.length - 1];
+    if (top && top.stateRef === state) { rec = undoStack.pop(); break; }
+    undoStack.pop();
+  }
+  if (!rec) { showToast('没有可撤销的操作'); return false; }
+  let restored = null;
+  try {
+    const snap = rec.snapshot || {};
+    const currentSettings = deepClone(state.settings);
+    currentSettings.miniMode = !!miniMode;
+    restored = normalize({ tasks: deepClone(snap.tasks || []), lists: deepClone(snap.lists || []), settings: currentSettings });
+  } catch (_) { restored = null; }
+  if (!restored) { showToast('无法撤销'); return false; }
+  state = restored;
+  for (const entry of undoStack) if (entry && entry.stateRef) entry.stateRef = state;
+  if (!view || (view.startsWith('list:') && !getList(view.slice(5)))) view = 'upcoming';
+  if (view === 'myday') view = 'upcoming';
+  if (!view.startsWith('list:') && !SMART_VIEW_IDS.includes(view)) view = 'upcoming';
+  if (selectedId && !getTask(selectedId)) { selectedId = null; detailEditor = null; }
+  if (selectedId) detailEditor = null;
+  for (const id of Array.from(selectedIds)) if (!getTask(id)) selectedIds.delete(id);
+  if (!selectedIds.size) multiSelectActive = false;
+  if (!selectedId) miniDetail = false;
+  applyTheme();
+  syncCollapsed();
+  persist();
+  animateListOnce = true;
+  renderAll();
+  showToast(`已撤销：${rec.label}`);
+  return true;
+}
+function buildTaskFromAddWithMeta(rawTitle, opts, listOverride) {
+  const baseOpts = opts && typeof opts === 'object' ? opts : emptyAddOpts();
+  const raw = rawTitle == null ? '' : String(rawTitle);
+  const eff = effectiveAddOptions(raw, baseOpts);
+  const title = eff.title || raw.trim();
+  const fallbackListId = listIdOfView() || defaultListId();
+  const parsed = eff.parsed || {};
+  const owned = {
+    due: !!(eff.hasParsed && parsed.dueDate && !eff.manualDue),
+    remind: !!(eff.hasParsed && (parsed.remindOffsetMin != null || parsed.remindAt) && !eff.manualRemind),
+    repeat: !!(eff.hasParsed && parsed.repeat && parsed.repeat !== 'none' && !eff.manualRepeat),
+    important: !!(eff.hasParsed && parsed.important),
+    list: !!(eff.hasParsed && parsed.listId),
+  };
+  const forceImportant = !!(view === 'important' && !isSearching());
   const extra = {
     title,
     order: newOrder(),
-    listId: listOverride || listIdOfView() || defaultListId(),
+    listId: listOverride || eff.listId || fallbackListId,
   };
-  if (!isSearching()) {
-    if (view === 'important') extra.important = true;
-  }
-  let dueDate = opt.due && TS.isValidDateStr(opt.due) ? opt.due : null;
-  let dueTime = null;
-  if (dueDate) dueTime = opt.dueTime !== undefined ? opt.dueTime : defaultDueTimeFor(dueDate);
-  if (dueTime && !TS.isValidTimeStr(dueTime)) dueTime = null;
+  if (eff.important || (!isSearching() && view === 'important')) extra.important = true;
+  let dueDate = eff.dueDate;
+  let dueTime = eff.dueTime;
   if (!dueDate && !isSearching() && (view === 'upcoming' || view === 'planned')) {
     dueDate = today();
-    dueTime = opt.allDay ? null : defaultDueTimeFor(dueDate);
+    dueTime = eff.allDay ? null : defaultDueTimeFor(dueDate);
   }
+  if (dueTime && !TS.isValidTimeStr(dueTime)) dueTime = null;
   extra.dueDate = dueDate || null;
   extra.dueTime = dueDate ? (dueTime || null) : null;
-  extra.repeat = TS.normalizeRepeatValue(opt.repeat || 'none');
+  extra.repeat = TS.normalizeRepeatValue(eff.repeat || 'none');
   if (extra.repeat !== 'none' && extra.dueDate) extra.repeatAnchorDay = Number(extra.dueDate.slice(8, 10)) || null;
-  let remindAt = null, remindOffsetMin = null;
+  let remindAt = null;
+  let remindOffsetMin = null;
   if (extra.dueDate) {
-    if (opt.remindOffsetMin != null) {
-      remindOffsetMin = Math.max(0, Math.round(opt.remindOffsetMin));
+    if (eff.remindOffsetMin != null) {
+      remindOffsetMin = Math.max(0, Math.round(eff.remindOffsetMin));
       const due = TS.dueStamp(extra);
       remindAt = Number.isFinite(due) ? TS.safeRemindAt(due, remindOffsetMin, Date.now()) : null;
-    } else if (opt.remindAt) {
-      const ms = new Date(opt.remindAt).getTime();
+    } else if (eff.remindAt) {
+      const ms = new Date(eff.remindAt).getTime();
       if (Number.isFinite(ms) && ms > Date.now()) remindAt = new Date(ms).toISOString();
     } else if (state.settings.autoRemindOnDue) {
       const iso = TS.defaultRemindFor(extra.dueDate, extra.dueTime, state.settings.defaultRemind, Date.now());
@@ -2362,31 +3287,85 @@ function buildTaskFromAdd(title, opts, listOverride) {
         if (Number.isFinite(due)) remindOffsetMin = Math.max(0, Math.round((due - new Date(iso).getTime()) / 60000));
       }
     }
-  } else if (opt.remindAt) {
-    const ms = new Date(opt.remindAt).getTime();
+  } else if (eff.remindAt) {
+    const ms = new Date(eff.remindAt).getTime();
     if (Number.isFinite(ms) && ms > Date.now()) remindAt = new Date(ms).toISOString();
   }
   extra.remindAt = remindAt;
   extra.remindOffsetMin = remindOffsetMin;
   extra.reminded = false;
-  return mkTask(title, extra);
+  const task = mkTask(title, extra);
+  const ownedChips = (Array.isArray(eff.chips) ? eff.chips : []).filter((c) => c && owned[c.kind]);
+  return {
+    task,
+    meta: {
+      parsed: eff.parsed,
+      chips: ownedChips,
+      owned,
+      forceImportant,
+      rawText: raw,
+      fallbackListId: listOverride || listIdOfView() || defaultListId(),
+    },
+  };
+}
+function buildTaskFromAdd(title, opts, listOverride) {
+  return buildTaskFromAddWithMeta(title, opts, listOverride).task;
+}
+function showAddRecognitionToast(taskId, meta) {
+  if (!meta || !Array.isArray(meta.chips) || !meta.chips.length) return;
+  const count = meta.chips.length;
+  const parsedRaw = meta.parsed && typeof meta.parsed.raw === 'string' ? meta.parsed.raw : meta.rawText;
+  showToast(`已添加 · 识别到 ${count} 个属性`, {
+    action: '撤销识别',
+    duration: 5000,
+    onAction: () => {
+      const cur = getTask(taskId);
+      if (!cur) { showToast('任务已不存在'); return; }
+      pushUndo('撤销识别');
+      const owned = meta.owned || { due: true, remind: true, repeat: true, important: true, list: true };
+      cur.title = parsedRaw == null ? cur.title : parsedRaw;
+      if (owned.due) {
+        cur.dueDate = null;
+        cur.dueTime = null;
+      }
+      if (owned.remind) {
+        cur.remindAt = null;
+        cur.remindOffsetMin = null;
+        cur.reminded = false;
+      }
+      if (owned.repeat) {
+        cur.repeat = 'none';
+        cur.repeatRule = null;
+        cur.repeatAnchorDay = null;
+      }
+      if (owned.important) cur.important = !!meta.forceImportant;
+      if (owned.list) cur.listId = getList(meta.fallbackListId) ? meta.fallbackListId : (listIdOfView() || defaultListId());
+      cur.updatedAt = Date.now();
+      persist();
+      renderAll();
+      showToast('已撤销识别');
+    },
+  });
 }
 function addTask() {
   const input = $('addInput');
   if (!input) return;
-  const title = input.value.trim();
-  if (!title) { input.focus(); return; }
-  const task = buildTaskFromAdd(title, addOpts);
+  const raw = input.value;
+  if (!raw.trim()) { input.focus(); return; }
+  const built = buildTaskFromAddWithMeta(raw, addOpts);
+  const task = built.task;
   state.tasks.push(task);
   input.value = '';
   const submit = $('addSubmit'); if (submit) submit.classList.add('hidden');
   resetAddOpts();
+  parseDisabledKinds = new Set();
   closeAddOptions();
   renderAddPreview();
   persist();
   if (view === 'todaydone' && !isSearching()) {
     view = 'list:' + task.listId;
-    selectedId = null; detailEditor = null;
+    lastListView = view;
+    selectedId = null; selectedIds = new Set(); multiSelectActive = false; lastClickedId = null; detailEditor = null;
     animateListOnce = true;
     renderAll();
     const l = getList(task.listId);
@@ -2394,29 +3373,34 @@ function addTask() {
   } else {
     renderAll();
   }
+  showAddRecognitionToast(task.id, built.meta);
   input.focus();
 }
 function addMiniTask() {
   const input = $('miniAddInput');
   if (!input) return;
-  const title = input.value.trim();
-  if (!title) { input.focus(); return; }
-  const task = buildTaskFromAdd(title, miniAddOpts);
+  const raw = input.value;
+  if (!raw.trim()) { input.focus(); return; }
+  const built = buildTaskFromAddWithMeta(raw, miniAddOpts);
+  const task = built.task;
   state.tasks.push(task);
   input.value = '';
   resetMiniAddOpts();
-  const btn = $('miniAddDue'); if (btn) btn.classList.remove('on', 'is-on');
+  parseDisabledKinds = new Set();
   closeMenu();
+  renderAddPreview();
   persist();
   if (view === 'todaydone' && !isSearching()) {
     view = 'list:' + task.listId;
-    selectedId = null; miniDetail = false;
+    lastListView = view;
+    selectedId = null; selectedIds = new Set(); multiSelectActive = false; lastClickedId = null; miniDetail = false;
     renderAll();
     const l = getList(task.listId);
     showToast(`任务已添加到「${l ? l.name : '列表'}」，已切换到该列表`);
   } else {
     renderAll();
   }
+  showAddRecognitionToast(task.id, built.meta);
   input.focus();
 }
 function applyCompletion(t, flag) {
@@ -2483,11 +3467,7 @@ function completionToast(t, spawned, opts) {
     showToast(msg, {
       action: '撤销',
       duration: 5000,
-      onAction: () => {
-        const cur = getTask(t.id);
-        if (cur && cur.completed) toggleTask(cur.id, { animate: false, silentToast: true });
-        showToast('已撤销完成');
-      },
+      onAction: () => { undo(); },
     });
   } else {
     showToast('已恢复为待办');
@@ -2498,6 +3478,7 @@ function toggleTask(id, opts) {
   const t = getTask(id); if (!t) return;
   const row = opts.row || findTaskRow(id);
   const willComplete = !t.completed;
+  pushUndo(willComplete ? '完成任务' : '取消完成');
   const animate = willComplete && opts.animate === true && !!row && !reducedMotion();
   if (animate) {
     const before = captureRowRects();
@@ -2528,6 +3509,7 @@ function toggleStep(taskId, sid) {
   t.updatedAt = Date.now();
   const steps = t.steps || [];
   if (s.done && steps.length > 0 && steps.every((x) => x.done) && state.settings.autoCompleteOnSteps) {
+    pushUndo('完成任务');
     const spawned = applyCompletion(t, true);
     persist();
     renderAll();
@@ -2546,16 +3528,14 @@ function starTask(id) {
 }
 function deleteTask(id) {
   const t = getTask(id); if (!t) return;
-  showModal({
-    title: '删除任务',
-    body: `确定要删除「${esc(t.title)}」吗？此操作无法撤销。`,
-    okText: '删除',
-    onOk: () => {
-      state.tasks = state.tasks.filter((x) => x.id !== id);
-      if (selectedId === id) { selectedId = null; detailEditor = null; miniDetail = false; }
-      persist(); renderAll(); showToast('任务已删除');
-    },
-  });
+  pushUndo('删除任务');
+  state.tasks = state.tasks.filter((x) => x.id !== id);
+  if (selectedId === id) { selectedId = null; detailEditor = null; miniDetail = false; }
+  selectedIds.delete(id);
+  if (!selectedIds.size) multiSelectActive = false;
+  persist();
+  renderAll();
+  showToast('已删除', { action: '撤销', duration: 5000, onAction: undo });
 }
 function updateTask(id, patch) {
   const t = getTask(id); if (!t) return null;
@@ -2614,14 +3594,181 @@ function updateTask(id, patch) {
 }
 function deleteStep(taskId, sid) {
   const t = getTask(taskId); if (!t) return;
-  t.steps = (t.steps || []).filter((x) => x.id !== sid);
+  const idx = (t.steps || []).findIndex((x) => x.id === sid);
+  if (idx < 0) return;
+  pushUndo('删除步骤');
+  t.steps.splice(idx, 1);
   t.updatedAt = Date.now();
   persist(); renderAll();
+  showToast('步骤已删除', { action: '撤销', duration: 5000, onAction: undo });
 }
 function toggleStepsExpanded(id) {
   if (expandedSteps.has(id)) expandedSteps.delete(id);
   else expandedSteps.add(id);
   renderTasks();
+}
+function createTaskCopy(src, targetListId) {
+  if (!src) return null;
+  let remAt = null, remOff = null;
+  if (src.remindAt) {
+    const ms = new Date(src.remindAt).getTime();
+    if (Number.isFinite(ms) && ms > Date.now()) {
+      remAt = src.remindAt;
+      remOff = src.dueDate && src.remindOffsetMin != null ? src.remindOffsetMin : null;
+    }
+  }
+  return mkTask(src.title, {
+    listId: targetListId || src.listId || defaultListId(),
+    important: src.important,
+    dueDate: src.dueDate,
+    dueTime: src.dueTime,
+    remindAt: remAt,
+    remindOffsetMin: remOff,
+    reminded: false,
+    repeat: 'none',
+    repeatRule: null,
+    repeatAnchorDay: null,
+    repeatFrom: null,
+    note: src.note,
+    workspace: wsItems(src).map((w) => ({ path: w.path, kind: wsKind(w) })),
+    order: newOrder(),
+    steps: (src.steps || []).map((s) => ({ id: uid(), title: s.title, done: false })),
+  });
+}
+function duplicateTaskToCurrentList(id) {
+  const src = getTask(id); if (!src) return null;
+  const targetList = listIdOfView() || src.listId || defaultListId();
+  pushUndo('复制任务');
+  const copy = createTaskCopy(src, targetList);
+  state.tasks.push(copy);
+  persist();
+  renderAll();
+  showToast('已创建副本', { action: '撤销', duration: 5000, onAction: undo });
+  return copy;
+}
+function visibleTaskIds() {
+  if (!state) return new Set();
+  const all = currentTasks();
+  if (isSearching() || view === 'todaydone') return new Set(all.map((t) => t.id));
+  const showDone = !!(state.settings && state.settings.showCompleted);
+  return new Set(all.filter((t) => showDone || !t.completed).map((t) => t.id));
+}
+function bulkIds() {
+  const visible = visibleTaskIds();
+  return Array.from(selectedIds).filter((id) => visible.has(id));
+}
+function clearSelection() {
+  selectedIds = new Set();
+  multiSelectActive = false;
+  lastClickedId = null;
+}
+function pruneSelectedIds() {
+  const visible = visibleTaskIds();
+  for (const id of Array.from(selectedIds)) if (!visible.has(id)) selectedIds.delete(id);
+  if (!selectedIds.size) multiSelectActive = false;
+  if (selectedId && !getTask(selectedId)) { selectedId = null; detailEditor = null; miniDetail = false; }
+  if (lastClickedId && !visible.has(lastClickedId)) lastClickedId = null;
+}
+function selectAllVisibleOpen() {
+  const visible = visibleTaskIds();
+  const base = currentTasks().filter((t) => visible.has(t.id));
+  const pick = (!isSearching() && view === 'todaydone') ? base : base.filter((t) => !t.completed);
+  const ids = pick.map((t) => t.id);
+  selectedIds = new Set(ids);
+  multiSelectActive = ids.length > 0;
+  selectedId = ids[0] || null;
+  detailEditor = null;
+  lastClickedId = ids[0] || null;
+  if (miniMode) { miniDetail = false; renderMini(); return; }
+  renderAll();
+}
+function bulkCompleteSelected() {
+  const ids = bulkIds();
+  const openIds = ids.filter((id) => { const t = getTask(id); return t && !t.completed; });
+  if (!openIds.length) { showToast('没有可完成的选中任务'); return; }
+  pushUndo('批量完成');
+  for (const id of openIds) {
+    const t = getTask(id);
+    if (t && !t.completed) applyCompletion(t, true);
+  }
+  if (selectedId && openIds.includes(selectedId)) { selectedId = null; detailEditor = null; miniDetail = false; }
+  clearSelection();
+  persist();
+  renderAll();
+  showToast(`已完成 ${openIds.length} 项`, { action: '撤销', duration: 5000, onAction: undo });
+}
+function bulkDeleteSelected() {
+  const ids = bulkIds();
+  if (!ids.length) return;
+  pushUndo('批量删除');
+  const set = new Set(ids);
+  state.tasks = state.tasks.filter((t) => !set.has(t.id));
+  if (selectedId && set.has(selectedId)) { selectedId = null; detailEditor = null; miniDetail = false; }
+  clearSelection();
+  persist();
+  renderAll();
+  showToast(`已删除 ${ids.length} 项`, { action: '撤销', duration: 5000, onAction: undo });
+}
+function bulkMoveSelectedTo(listId) {
+  const target = getList(listId);
+  const ids = bulkIds();
+  if (!target || !ids.length) return;
+  pushUndo('移动任务');
+  for (const id of ids) {
+    const t = getTask(id);
+    if (t) { t.listId = listId; t.updatedAt = Date.now(); }
+  }
+  clearSelection();
+  persist();
+  renderAll();
+  showToast(`已移动 ${ids.length} 项到「${target.name}」`, { action: '撤销', duration: 5000, onAction: undo });
+}
+function bulkSetDue(kind) {
+  const ids = bulkIds();
+  if (!ids.length) return;
+  let date = null;
+  if (kind === 'today') date = today();
+  else if (kind === 'tomorrow') date = shiftDate(1);
+  else if (kind === '7days') date = shiftDate(7);
+  pushUndo('设置截止日期');
+  for (const id of ids) {
+    const t = getTask(id);
+    if (!t) continue;
+    if (!date) {
+      updateTask(t.id, { dueDate: null, dueTime: null });
+    } else {
+      const dueTime = t.dueTime ? t.dueTime : (t.dueDate ? null : defaultDueTimeFor(date));
+      updateTask(t.id, { dueDate: date, dueTime });
+    }
+  }
+  persist();
+  renderAll();
+  const label = kind === 'today' ? '今天' : kind === 'tomorrow' ? '明天' : kind === '7days' ? '7 天后' : '清空截止';
+  showToast(`已设置 ${ids.length} 项截止：${label}`, { action: '撤销', duration: 5000, onAction: undo });
+}
+function bulkStarSelected() {
+  const ids = bulkIds();
+  if (!ids.length) return;
+  const allImportant = ids.every((id) => { const t = getTask(id); return !!(t && t.important); });
+  const next = !allImportant;
+  pushUndo(next ? '批量星标' : '取消批量星标');
+  for (const id of ids) {
+    const t = getTask(id);
+    if (t) { t.important = next; t.updatedAt = Date.now(); }
+  }
+  persist();
+  renderAll();
+  showToast(next ? `已标记 ${ids.length} 项为重要` : `已取消 ${ids.length} 项重要`, { action: '撤销', duration: 5000, onAction: undo });
+}
+function bulkMenuListHTML(cmd, header) {
+  return `<div class="pm-head m-head">${esc(header)}</div>` + state.lists.map((l) =>
+    `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="${cmd}" data-value="${esc(l.id)}">
+      <span class="pm-icon mi-icon"><span class="list-dot" style="background:${esc(l.color)};margin:0"></span></span>
+      <span class="pm-label">${esc(l.name)}</span></div>`).join('');
+}
+function bulkDueMenuHTML() {
+  const row = (cmd, label) => `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="${cmd}"><span class="pm-icon mi-icon">${ico('calendar', 'ic ic-16')}</span><span class="pm-label">${label}</span></div>`;
+  return `<div class="pm-head m-head">设置截止日期</div>${row('bulk-due-today', '今天')}${row('bulk-due-tomorrow', '明天')}${row('bulk-due-7days', '7 天后')}${row('bulk-due-clear', '清空截止')}`;
 }
 
 /* ============================ 列表操作 ============================ */
@@ -2673,16 +3820,18 @@ function deleteList(id) {
     body: `确定删除列表「${esc(l.name)}」吗？其中的 ${count} 项任务也会一并删除。`,
     okText: '删除列表',
     onOk: () => {
+      pushUndo('删除列表');
       state.tasks = state.tasks.filter((t) => t.listId !== id);
       state.lists = state.lists.filter((x) => x.id !== id);
       if (!state.lists.length) state.lists.push({ id: 'inbox', name: '任务', color: LIST_COLORS[0], builtin: true });
       if (view === 'list:' + id) view = 'upcoming';
+      pruneSelectedIds();
       if (selectedId && !getTask(selectedId)) { selectedId = null; detailEditor = null; miniDetail = false; }
       if (listEditor && listEditor.id === id) closeListEditor();
       persist();
       animateListOnce = true;
       renderAll();
-      showToast('列表已删除');
+      showToast('列表已删除', { action: '撤销', duration: 5000, onAction: undo });
     },
   });
 }
@@ -2740,12 +3889,19 @@ function flipAnimate(container, selector, mutate) {
   });
 }
 function canDragReorder() {
-  return !!state && state.settings.sort === 'manual' && !isSearching() && view.startsWith('list:');
+  return !!state && sortModeFor(view) === 'manual' && !isSearching() && view.startsWith('list:');
+}
+function sameGroupForDrag(idA, idB) {
+  if (!shouldGroup()) return true;
+  const a = getTask(idA), b = getTask(idB);
+  if (!a || !b) return false;
+  return bucketOf(a) === bucketOf(b);
 }
 function liveReorderTask(targetEl, before) {
   if (!canDragReorder()) return;
   const dragged = document.querySelector('.task-item.dragging');
   if (!dragged || dragged === targetEl || dragged.parentElement !== targetEl.parentElement) return;
+  if (!sameGroupForDrag(dragged.dataset.id, targetEl.dataset.id)) return;
   const container = targetEl.parentElement;
   flipAnimate(container, '.task-item', () => {
     if (before) container.insertBefore(dragged, targetEl);
@@ -2808,6 +3964,7 @@ function makeStep(draggedId, targetId) {
   if (src.completed || dst.completed) return;
   const repeatNote = '<br>· 该任务的重复规则将不再继续';
   const doMerge = () => {
+    pushUndo('并入为步骤');
     dst.steps = (dst.steps || []).concat((src.steps || []).map((s) => ({ id: uid(), title: s.title, done: !!s.done })));
     dst.steps.push({ id: uid(), title: src.title, done: false });
     if (src.note) dst.note = dst.note ? `${dst.note}\n${src.note}` : src.note;
@@ -2823,12 +3980,13 @@ function makeStep(draggedId, targetId) {
     if (src.important) dst.important = true;
     dst.updatedAt = Date.now();
     state.tasks = state.tasks.filter((t) => t.id !== draggedId);
+    selectedIds.delete(draggedId);
     if (selectedId === draggedId) selectedId = dst.id;
     detailEditor = null;
     expandedSteps.add(dst.id);
     persist();
     renderAll();
-    showToast('已并入为步骤');
+    showToast('已并入为步骤', { action: '撤销', duration: 5000, onAction: undo });
   };
   showModal({
     title: '并入为步骤',
@@ -2991,6 +4149,7 @@ function setMiniMode(flag, opts) {
   if (state) state.settings.miniMode = miniMode;
   miniDetail = false;
   detailEditor = null;
+  if (miniMode) clearSearchState();
   applyMiniMode();
   try { API.winMode(miniMode ? 'mini' : 'large'); } catch (_) { /* 忽略 */ }
   persist();
@@ -3020,10 +4179,16 @@ function switchView(v) {
     v = 'upcoming';
   }
   view = v;
+  if (v.startsWith('list:')) lastListView = v;
   selectedId = null;
+  selectedIds = new Set();
+  multiSelectActive = false;
+  lastClickedId = null;
   detailEditor = null;
   miniDetail = false;
-  if (isSearching()) clearSearchState();
+  clearTimeout(searchTimer);
+  const searchEl = $('searchInput');
+  if (isSearching() || (searchEl && searchEl.value)) clearSearchState();
   closeMenu();
   closeAddOptions();
   closeListEditor();
@@ -3033,6 +4198,8 @@ function switchView(v) {
 function clearSearchState() {
   clearTimeout(searchTimer);
   searchText = '';
+  searchUI = { listId: '', status: 'all', important: false };
+  searchQueryCache = null;
   const si = $('searchInput');
   if (si) si.value = '';
   const sc = $('searchClear');
@@ -3042,6 +4209,7 @@ function clearSearch() {
   clearSearchState();
   renderSidebar();
   renderHeader();
+  renderSearchFilters();
   renderTasks();
   renderFooter();
   renderMini();
@@ -3057,9 +4225,14 @@ function selectTask(id, opts) {
   detailEditor = null;
   if (miniMode) { miniDetail = true; renderMini(); return; }
   document.querySelectorAll('.task-item.selected').forEach((x) => x.classList.remove('selected', 'is-selected'));
+  document.querySelectorAll('#taskList > .task-item, #completedList > .task-item').forEach((x) => {
+    x.classList.toggle('selected', x.dataset.id === id || selectedIds.has(x.dataset.id));
+    x.classList.toggle('is-selected', x.dataset.id === id || selectedIds.has(x.dataset.id));
+  });
   const row = findTaskRow(id);
   if (row) row.classList.add('selected', 'is-selected');
   renderDetail();
+  renderBulkBar();
 }
 function handleDetailEdit(field) {
   if (!selectedId) return;
@@ -3089,6 +4262,9 @@ function focusAddInput() {
 function openTaskDetail(id) {
   const t = getTask(id); if (!t) return;
   closeMenu();
+  clearSelection();
+  selectedIds = new Set([id]);
+  lastClickedId = id;
   selectedId = id;
   detailEditor = null;
   if (miniMode) miniDetail = true;
@@ -3129,12 +4305,12 @@ function handleTrayToggleTask(payload) {
   const t = getTask(id); if (!t) return;
   const target = payload && typeof payload.completed === 'boolean' ? payload.completed : !t.completed;
   if (target !== t.completed) {
-    const spawned = applyCompletion(t, target);
+    pushUndo(target ? '完成任务' : '恢复任务');
+    applyCompletion(t, target);
     persist();
     renderAll();
     pushTray();
-    if (target) completionToast(t, spawned, { silentToast: true });
-    showToast(target ? `已完成「${t.title}」` : `已恢复「${t.title}」`);
+    showToast(target ? `已完成「${t.title}」` : `已恢复「${t.title}」`, { action: '撤销', duration: 5000, onAction: undo });
   } else {
     renderAll();
     pushTray();
@@ -3293,6 +4469,75 @@ function buildExcelPayload() {
 }
 
 /* ============================ 命令处理 ============================ */
+function setSortForView(value) {
+  if (!state || !SORT_IDS.includes(value)) return;
+  if (isSearching()) { showToast('搜索时按相关度排序，清除搜索后可调整排序'); return; }
+  const key = view;
+  if (key.startsWith('list:')) {
+    state.settings.sortByView[key] = value;
+    state.settings.sort = value;
+  } else if (SMART_VIEW_IDS.includes(key)) {
+    if (value === 'manual') return;
+    state.settings.sortByView[key] = value;
+  } else return;
+  persist();
+  renderTasks();
+  renderMini();
+  showToast('排序已更新');
+}
+function openDuePickerForTask(id) {
+  const t = getTask(id);
+  if (!t) return;
+  closeMenu();
+  selectedId = id;
+  clearSelection();
+  if (miniMode) {
+    miniDetail = true;
+    detailEditor = null;
+    renderMini();
+    setTimeout(() => {
+      const row = document.querySelector('#miniDetailInner .mini-d-row[data-act="edit-due-inline"]');
+      if (row) openDueEditor(id, row);
+    }, 20);
+    return;
+  }
+  detailEditor = 'due';
+  dueView = null; dueCalOpen = false;
+  ensureDueView(t);
+  renderAll();
+  setTimeout(() => {
+    const box = $('detailInner') && $('detailInner').querySelector('.d-editor[data-due-editor]');
+    if (box && box.scrollIntoView) { try { box.scrollIntoView({ block: 'nearest' }); } catch (_) { /* 忽略 */ } }
+  }, 20);
+}
+function beginRenameTask(id) {
+  const t = getTask(id);
+  if (!t) return;
+  closeMenu();
+  if (miniMode) {
+    selectedId = id;
+    clearSelection();
+    miniDetail = true;
+    detailEditor = null;
+    renderMini();
+    setTimeout(() => {
+      const el = $('miniTitleInput');
+      if (el) { el.focus(); try { el.select(); } catch (_) { /* 忽略 */ } }
+    }, 0);
+    return;
+  }
+  const row = findTaskRow(id);
+  const titleEl = row && row.classList.contains('task-item') ? row.querySelector('.task-title') : null;
+  if (titleEl) { startInlineEditTitle(titleEl, t); return; }
+  selectedId = id;
+  clearSelection();
+  detailEditor = null;
+  renderAll();
+  setTimeout(() => {
+    const el = $('dTitle');
+    if (el) { el.focus(); try { el.select(); } catch (_) { /* 忽略 */ } }
+  }, 0);
+}
 async function handleCommand(cmd, ds) {
   const d = ds || {};
   const value = d.value;
@@ -3302,62 +4547,121 @@ async function handleCommand(cmd, ds) {
     case 'task-complete': toggleTask(d.task, { animate: false }); break;
     case 'task-due-today': setDueDay(d.task, today()); showToast('已设为今天到期'); break;
     case 'task-due-tomorrow': setDueDay(d.task, shiftDate(1)); showToast('已设为明天到期'); break;
+    case 'task-due-weekend': setDueDay(d.task, quickDateValue('weekend')); showToast('已设为本周末到期'); break;
+    case 'task-due-nextweek': setDueDay(d.task, quickDateValue('nextweek')); showToast('已设为下周到期'); break;
+    case 'task-due-pick': openDuePickerForTask(d.task); break;
+    case 'task-due-sub': ctxTaskId = d.task; ctxSub = 'due'; ctxSubParent = 'main'; replaceMenuHTML(taskDueSubMenuHTML(ctxTaskId)); break;
+    case 'task-organize-sub': ctxTaskId = d.task; ctxSub = 'organize'; ctxSubParent = 'main'; replaceMenuHTML(taskOrganizeSubMenuHTML(ctxTaskId)); break;
+    case 'task-rename': beginRenameTask(d.task); break;
     case 'task-new-list': {
       const t = getTask(d.task); if (!t) break;
+      pushUndo('根据任务创建新列表');
       let name = (t.title || '新列表').slice(0, 40);
       if (state.lists.some((l) => l.name === name)) name = `${name} ${state.lists.length + 1}`;
       const lid = 'l_' + uid();
       state.lists.push({ id: lid, name, color: LIST_COLORS[state.lists.length % LIST_COLORS.length], builtin: false });
       updateTask(t.id, { listId: lid });
       view = 'list:' + lid;
-      selectedId = null; detailEditor = null;
-      persist(); animateListOnce = true; renderAll(); showToast(`已创建列表「${name}」`);
+      lastListView = view;
+      selectedId = null; selectedIds = new Set(); multiSelectActive = false; detailEditor = null;
+      persist(); animateListOnce = true; renderAll(); showToast(`已创建列表「${name}」`, { action: '撤销', duration: 5000, onAction: undo });
       break;
     }
-    case 'task-move-sub': ctxTaskId = d.task; ctxSub = 'move'; showMenu(taskSubMenuHTML(ctxTaskId, 'move'), ctxXY.x, ctxXY.y); break;
-    case 'task-copy-sub': ctxTaskId = d.task; ctxSub = 'copy'; showMenu(taskSubMenuHTML(ctxTaskId, 'copy'), ctxXY.x, ctxXY.y); break;
-    case 'task-sub-back': showMenu(taskMenuHTML(ctxTaskId), ctxXY.x, ctxXY.y); break;
-    case 'task-move': updateTask(d.task, { listId: value }); persist(); renderAll(); showToast('任务已移动'); break;
+    case 'task-move-sub': {
+      const prev = ctxSub;
+      ctxTaskId = d.task; ctxSub = 'move'; ctxSubParent = prev === 'organize' ? 'organize' : 'main';
+      replaceMenuHTML(taskSubMenuHTML(ctxTaskId, 'move'));
+      break;
+    }
+    case 'task-copy-sub': {
+      const prev = ctxSub;
+      ctxTaskId = d.task; ctxSub = 'copy'; ctxSubParent = prev === 'organize' ? 'organize' : 'main';
+      replaceMenuHTML(taskSubMenuHTML(ctxTaskId, 'copy'));
+      break;
+    }
+    case 'task-sub-back': {
+      if ((ctxSub === 'move' || ctxSub === 'copy') && ctxSubParent === 'organize') {
+        ctxSub = 'organize';
+        replaceMenuHTML(taskOrganizeSubMenuHTML(ctxTaskId));
+      } else {
+        ctxSub = null; ctxSubParent = null;
+        replaceMenuHTML(taskMenuHTML(ctxTaskId));
+      }
+      break;
+    }
+    case 'task-move': {
+      const src = getTask(d.task);
+      const target = getList(value);
+      if (!src || !target) break;
+      pushUndo('移动任务');
+      updateTask(src.id, { listId: value });
+      persist();
+      renderAll();
+      showToast(`已移动到「${target.name}」`, { action: '撤销', duration: 5000, onAction: undo });
+      break;
+    }
     case 'task-copy': {
       const src = getTask(d.task); if (!src) break;
-      let remAt = null, remOff = null;
-      if (src.remindAt) {
-        const ms = new Date(src.remindAt).getTime();
-        if (Number.isFinite(ms) && ms > Date.now()) {
-          remAt = src.remindAt;
-          remOff = src.dueDate && src.remindOffsetMin != null ? src.remindOffsetMin : null;
-        }
-      }
-      const copy = mkTask(src.title, {
-        listId: value,
-        important: src.important,
-        dueDate: src.dueDate,
-        dueTime: src.dueTime,
-        remindAt: remAt,
-        remindOffsetMin: remOff,
-        reminded: false,
-        repeat: 'none',
-        repeatRule: null,
-        repeatAnchorDay: null,
-        repeatFrom: null,
-        note: src.note,
-        workspace: wsItems(src).map((w) => ({ path: w.path, kind: wsKind(w) })),
-        order: newOrder(),
-        steps: (src.steps || []).map((s) => ({ id: uid(), title: s.title, done: false })),
-      });
+      pushUndo('复制任务');
+      const copy = createTaskCopy(src, value);
       state.tasks.push(copy);
       persist(); renderAll();
       const target = getList(value);
-      showToast(`已复制到「${target ? target.name : '列表'}」`);
+      showToast(`已复制到「${target ? target.name : '列表'}」`, { action: '撤销', duration: 5000, onAction: undo });
       break;
     }
     case 'task-delete': deleteTask(d.task); break;
     case 'mini-view':
-      view = value; selectedId = null; detailEditor = null; miniDetail = false;
+      view = value;
+      if (value && value.startsWith('list:')) lastListView = value;
+      selectedId = null; selectedIds = new Set(); multiSelectActive = false; detailEditor = null; miniDetail = false;
       if (isSearching()) clearSearchState();
       closeMenu(); animateListOnce = true; renderAll(); break;
+    case 'mini-move-list': {
+      const tid = d.task || selectedId;
+      const t = getTask(tid);
+      const target = getList(value);
+      if (!t || !target) break;
+      pushUndo('移动任务');
+      updateTask(t.id, { listId: value });
+      persist();
+      renderAll();
+      showToast(`已移动到「${target.name}」`, { action: '撤销', duration: 5000, onAction: undo });
+      break;
+    }
+    case 'mini-set-repeat': {
+      const tid = d.task || selectedId;
+      const t = getTask(tid);
+      if (!t) break;
+      updateTask(t.id, { repeat: value });
+      persist();
+      renderAll();
+      showToast(`重复：${repeatLabelOf(t.repeat, t.repeatRule)}`);
+      break;
+    }
+    case 'more-sort-sub': replaceMenuHTML(moreSortMenuHTML()); break;
+    case 'more-group-sub': replaceMenuHTML(moreGroupMenuHTML()); break;
+    case 'more-export-sub': replaceMenuHTML(moreExportMenuHTML()); break;
+    case 'more-main': replaceMenuHTML(moreMenuHTML()); break;
+    case 'mini-sort-sub': replaceMenuHTML(sortOptionsHTML('mini-view-main')); break;
+    case 'mini-view-main': replaceMenuHTML(miniViewMenuHTML()); break;
+    case 'mini-open-settings':
+      closeMenu();
+      setMiniMode(false, { silent: true });
+      await openSettings();
+      break;
+    case 'group-mode': {
+      if (!['auto', 'on', 'off'].includes(value)) break;
+      state.settings.groupByDate = value;
+      persist();
+      renderTasks();
+      renderMini();
+      showToast(`分组：${value === 'auto' ? '自动' : value === 'on' ? '开启' : '关闭'}`);
+      break;
+    }
     case 'sort':
-      state.settings.sort = value; persist(); renderTasks(); renderMini(); showToast('排序已更新'); break;
+      setSortForView(value);
+      break;
     case 'toggle-completed':
       state.settings.showCompleted = !state.settings.showCompleted; persist(); renderTasks(); renderFooter(); renderMini(); break;
     case 'clear-completed': {
@@ -3365,13 +4669,17 @@ async function handleCommand(cmd, ds) {
       if (!n) { showToast('没有已完成的任务'); break; }
       showModal({
         title: '清除已完成任务',
-        body: `将永久删除<b>所有列表中的 ${n} 项已完成任务</b>，无法撤销。`,
+        body: `将永久删除<b>所有列表中的 ${n} 项已完成任务</b>，可通过撤销恢复。`,
         okText: '清除',
         onOk: () => {
+          pushUndo('清除已完成');
           const ids = state.tasks.filter((t) => t.completed).map((t) => t.id);
           state.tasks = state.tasks.filter((t) => !t.completed);
+          for (const id of ids) selectedIds.delete(id);
           if (ids.includes(selectedId)) { selectedId = null; detailEditor = null; miniDetail = false; }
-          persist(); renderAll(); showToast(`已清除 ${n} 项任务`);
+          if (!selectedIds.size) multiSelectActive = false;
+          persist(); renderAll();
+          showToast(`已清除 ${n} 项任务`, { action: '撤销', duration: 5000, onAction: undo });
         },
       });
       break;
@@ -3383,6 +4691,22 @@ async function handleCommand(cmd, ds) {
       break;
     }
     case 'delete-list': deleteList(value); break;
+    case 'search-list':
+      if (value && getList(value)) searchUI.listId = value;
+      else searchUI.listId = '';
+      stripSearchListTokens();
+      refreshSearchResults();
+      break;
+    case 'search-status':
+      searchUI.status = ['all', 'open', 'done'].includes(value) ? value : 'all';
+      stripSearchStatusTokens();
+      refreshSearchResults();
+      break;
+    case 'bulk-move-list': bulkMoveSelectedTo(value); break;
+    case 'bulk-due-today': bulkSetDue('today'); break;
+    case 'bulk-due-tomorrow': bulkSetDue('tomorrow'); break;
+    case 'bulk-due-7days': bulkSetDue('7days'); break;
+    case 'bulk-due-clear': bulkSetDue('clear'); break;
     case 'export': {
       let r;
       try { r = await API.exportData(JSON.stringify(stateForSave(), null, 2)); }
@@ -3420,17 +4744,18 @@ async function handleCommand(cmd, ds) {
         try {
           if (typeof API.backupNow === 'function') backup = (await API.backupNow('import', stateForSave())) || { ok: false, error: '' };
         } catch (err) { backup = { ok: false, error: (err && err.message) || '' }; }
+        if (backup && backup.ok) lastBackupAt = Date.now();
         state = parsed;
-        selectedId = null; detailEditor = null; miniDetail = false;
+        undoStack = [];
+        selectedId = null; selectedIds = new Set(); multiSelectActive = false; lastClickedId = null; detailEditor = null; miniDetail = false;
         expandedSteps = new Set();
         clearSearchState();
         if (!view || (view.startsWith('list:') && !getList(view.slice(5)))) view = 'upcoming';
         if (view === 'myday') view = 'upcoming';
-        if (!view.startsWith('list:') && !['upcoming', 'important', 'planned', 'todaydone'].includes(view)) view = 'upcoming';
+        if (!view.startsWith('list:') && !SMART_VIEW_IDS.includes(view)) view = 'upcoming';
         applyTheme();
         syncCollapsed();
-        miniMode = !!state.settings.miniMode;
-        applyMiniMode();
+        await syncRuntimeAfterDataReplace();
         persist();
         animateListOnce = true;
         renderAll();
@@ -3461,13 +4786,16 @@ async function handleCommand(cmd, ds) {
     case 'clear-all': {
       showModal({
         title: '清空所有数据',
-        body: '将删除全部任务、自定义列表与设置，恢复到初始状态。此操作无法撤销。',
+        body: '将删除全部任务、自定义列表与设置，恢复到初始状态。可通过撤销恢复。',
         okText: '清空',
         onOk: () => {
+          pushUndo('清空所有数据');
           state = defaultState();
           state.tasks = [];
           state.lists = [{ id: 'inbox', name: '任务', color: LIST_COLORS[0], builtin: true }];
-          selectedId = null; detailEditor = null; miniDetail = false;
+          const lastRec = undoStack[undoStack.length - 1];
+          if (lastRec) lastRec.stateRef = state;
+          selectedId = null; selectedIds = new Set(); multiSelectActive = false; lastClickedId = null; detailEditor = null; miniDetail = false;
           view = 'upcoming';
           state.settings.miniMode = miniMode;
           clearSearchState();
@@ -3475,7 +4803,7 @@ async function handleCommand(cmd, ds) {
           syncCollapsed();
           persist();
           renderAll();
-          showToast('数据已清空');
+          showToast('数据已清空', { action: '撤销', duration: 5000, onAction: undo });
         },
       });
       break;
@@ -3500,7 +4828,49 @@ async function handleAction(el, ev) {
     case 'select': {
       if (ev && ev.target && ev.target.closest && ev.target.closest('.task-steps')) break;
       const item = el.closest ? el.closest('.task-item') : null;
-      if (item) selectTask(item.dataset.id);
+      if (!item) break;
+      const tid = item.dataset.id;
+      if (!getTask(tid)) break;
+      if (ev && ev.shiftKey) {
+        const ordered = orderedOpenTasks().map((t) => t.id);
+        const anchorId = lastClickedId && ordered.includes(lastClickedId) ? lastClickedId
+          : (selectedId && ordered.includes(selectedId) ? selectedId : tid);
+        const ai = ordered.indexOf(anchorId);
+        const bi = ordered.indexOf(tid);
+        if (ai >= 0 && bi >= 0) {
+          const lo = Math.min(ai, bi);
+          const hi = Math.max(ai, bi);
+          selectedIds = new Set(ordered.slice(lo, hi + 1));
+          multiSelectActive = true;
+          selectedId = tid;
+          lastClickedId = anchorId;
+        } else {
+          selectedIds.add(tid);
+          multiSelectActive = true;
+          selectedId = tid;
+        }
+        detailEditor = null;
+        renderTasks();
+        renderDetail();
+        if (miniMode) renderMini();
+        break;
+      }
+      if (ev && (ev.ctrlKey || ev.metaKey)) {
+        if (selectedIds.has(tid)) selectedIds.delete(tid); else selectedIds.add(tid);
+        multiSelectActive = true;
+        lastClickedId = tid;
+        if (selectedIds.has(tid)) selectedId = tid;
+        else if (selectedId === tid) selectedId = Array.from(selectedIds)[0] || null;
+        detailEditor = null;
+        renderTasks();
+        renderDetail();
+        if (miniMode) renderMini();
+        break;
+      }
+      clearSelection();
+      selectedIds = new Set([tid]);
+      lastClickedId = tid;
+      selectTask(tid);
       break;
     }
     case 'toggle': {
@@ -3568,13 +4938,22 @@ async function handleAction(el, ev) {
     }
     case 'ws-clear': {
       const t = getTask(selectedId); if (!t) break;
+      pushUndo('清空工作区');
       updateTask(t.id, { workspace: [] });
       renderAll();
-      showToast('工作区已清空');
+      showToast('工作区已清空', { action: '撤销', duration: 5000, onAction: undo });
       break;
     }
     case 'add-tool': showAddOptions(ds.add); break;
     case 'add-clear': clearAddOption(ds.key); break;
+    case 'parse-clear': {
+      const kind = ds.kind;
+      if (['due', 'remind', 'repeat', 'important', 'list'].includes(kind)) {
+        parseDisabledKinds.add(kind);
+        renderAddPreview();
+      }
+      break;
+    }
     case 'ao-caltoggle': addOptsCalOpen = !addOptsCalOpen; ensureAddOptsView(); renderAddOptions(); break;
     case 'ao-nav': {
       ensureAddOptsView();
@@ -3678,21 +5057,110 @@ async function handleAction(el, ev) {
       miniAddOpts.dueTime = defaultDueTimeFor(ds.date);
       miniCalOpen = false;
       refreshMiniAddDue();
-      const b = $('miniAddDue'); if (b) { b.classList.add('on', 'is-on'); }
+      renderAddPreview();
+      break;
+    }
+    case 'mini-quick': {
+      const d = quickDateValue(ds.value);
+      if (!TS.isValidDateStr(d)) break;
+      miniAddOpts.due = d;
+      miniAddOpts.allDay = false;
+      miniAddOpts.dueTime = defaultDueTimeFor(d);
+      miniCalOpen = false;
+      refreshMiniAddDue();
+      renderAddPreview();
       break;
     }
     case 'mini-clear':
       miniAddOpts.due = null; miniAddOpts.dueTime = null; miniAddOpts.allDay = false;
+      if (miniAddOpts.remindOffsetMin != null) miniAddOpts.remindOffsetMin = null;
       miniCalOpen = false;
       refreshMiniAddDue();
-      { const b = $('miniAddDue'); if (b) b.classList.remove('on', 'is-on'); }
+      renderAddPreview();
       break;
     case 'mini-all-day':
       if (!miniAddOpts.due) break;
       miniAddOpts.dueTime = null; miniAddOpts.allDay = true;
       refreshMiniAddDue();
+      renderAddPreview();
       break;
-    case 'mini-select': selectedId = id; miniDetail = true; detailEditor = null; renderMini(); break;
+    case 'mini-remind-preset':
+      if (!miniAddOpts.due) break;
+      miniAddOpts.remindOffsetMin = Math.max(0, Math.round(Number(ds.min) || 0));
+      miniAddOpts.remindAt = null;
+      refreshMiniAddPopup();
+      renderAddPreview();
+      break;
+    case 'mini-remind-clear':
+      miniAddOpts.remindOffsetMin = null; miniAddOpts.remindAt = null;
+      if (!miniAddOpts.due) syncMiniRemindDraftFromOpts();
+      refreshMiniAddPopup();
+      renderAddPreview();
+      break;
+    case 'mini-remind-quick': {
+      if (miniAddOpts.due) break;
+      let ms;
+      if (ds.kind === 'tomorrow9') { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); ms = d.getTime(); }
+      else ms = Date.now() + 3600000;
+      miniAddOpts.remindAt = new Date(ms).toISOString();
+      miniAddOpts.remindOffsetMin = null;
+      syncMiniRemindDraftFromOpts();
+      refreshMiniAddPopup();
+      renderAddPreview();
+      break;
+    }
+    case 'mini-remind-caltoggle':
+      if (miniAddOpts.due) break;
+      miniRemindCalOpen = !miniRemindCalOpen;
+      if (miniRemindCalOpen) { const draft = ensureMiniRemindDraft(); ensureMiniRemindView(draft.date); }
+      refreshMiniAddPopup();
+      break;
+    case 'mini-remind-nav': {
+      if (miniAddOpts.due) break;
+      const draft = ensureMiniRemindDraft();
+      ensureMiniRemindView(draft.date);
+      let m = miniRemindView.m + (Number(ds.delta) || 0), y = miniRemindView.y;
+      if (m < 0) { m = 11; y--; }
+      if (m > 11) { m = 0; y++; }
+      miniRemindView = { y, m };
+      refreshMiniAddPopup();
+      break;
+    }
+    case 'mini-remind-day': {
+      if (miniAddOpts.due || !TS.isValidDateStr(ds.date)) break;
+      const draft = ensureMiniRemindDraft();
+      const sug = suggestRemindTime(ds.date);
+      draft.date = ds.date;
+      if (draft.h == null) draft.h = sug.h;
+      if (draft.m == null) draft.m = sug.m;
+      if (!applyMiniAbsoluteReminder()) {
+        showToast('提醒时间需晚于当前时间，请调整时间');
+      } else {
+        miniRemindCalOpen = false;
+      }
+      refreshMiniAddPopup();
+      renderAddPreview();
+      break;
+    }
+    case 'mini-repeat-set':
+      miniAddOpts.repeat = TS.normalizeRepeatValue(ds.value);
+      closeMenu();
+      renderAddPreview();
+      showToast(`重复：${repeatLabelOf(miniAddOpts.repeat)}`);
+      break;
+    case 'mini-edit-move': {
+      const tid = selectedId || id;
+      if (!tid) break;
+      menuAt(el, miniMoveMenuHTML(tid));
+      break;
+    }
+    case 'mini-edit-repeat': {
+      const tid = selectedId || id;
+      if (!tid) break;
+      menuAt(el, miniRepeatMenuHTML(tid));
+      break;
+    }
+    case 'mini-select': selectedId = id; clearSelection(); miniDetail = true; detailEditor = null; renderMini(); break;
     case 'mini-back': miniDetail = false; selectedId = null; detailEditor = null; renderMini(); break;
     case 'mini-toggle': toggleTask(selectedId, { animate: false }); break;
     case 'mini-star': starTask(selectedId); break;
@@ -3753,7 +5221,39 @@ async function handleAction(el, ev) {
       settingsTab = ['appearance', 'behavior', 'data', 'about'].includes(ds.tab) ? ds.tab : 'appearance';
       renderSettings(false);
       { const tab = $('settingsBody') && $('settingsBody').querySelector(`.settings-tab[data-tab="${settingsTab}"]`); if (tab) tab.focus({ preventScroll: true }); }
+      if (settingsTab === 'data') loadBackupList(true);
       break;
+    case 'global-shortcut-apply': await applyGlobalShortcutFromSettings(); break;
+    case 'global-shortcut-reset': await applyGlobalShortcutFromSettings('CommandOrControl+Alt+T'); break;
+    case 'global-shortcut-clear': await applyGlobalShortcutFromSettings(''); break;
+    case 'restore-backup': await restoreBackupByName(ds.name); break;
+    case 'search-filter-list': menuAt(el, searchListMenuHTML()); break;
+    case 'search-filter-status': menuAt(el, searchStatusMenuHTML()); break;
+    case 'search-filter-important': {
+      const qNow = getSearchQuery();
+      const activeNow = !!(searchUI.important || (qNow.filters && qNow.filters.important));
+      if (activeNow) {
+        searchUI.important = false;
+        stripSearchImportantTokens();
+      } else {
+        searchUI.important = true;
+      }
+      refreshSearchResults();
+      break;
+    }
+    case 'search-in-all': searchInAllLists(); break;
+    case 'create-search-task': createTaskFromSearch(); break;
+    case 'bulk-select-all': selectAllVisibleOpen(); break;
+    case 'bulk-clear':
+      clearSelection();
+      selectedId = null; detailEditor = null;
+      renderAll();
+      break;
+    case 'bulk-complete': bulkCompleteSelected(); break;
+    case 'bulk-delete': bulkDeleteSelected(); break;
+    case 'bulk-move': menuAt(el, bulkMenuListHTML('bulk-move-list', '移动到列表')); break;
+    case 'bulk-due': menuAt(el, bulkDueMenuHTML()); break;
+    case 'bulk-star': bulkStarSelected(); break;
     case 'settings-close': closeSettings(); break;
     case 'set-theme-color': setThemeColor(ds.value); break;
     case 'set-accent': setAccent(ds.value); break;
@@ -3802,6 +5302,147 @@ async function handleAction(el, ev) {
     }
     default: break;
   }
+}
+
+/* ============================ 命令面板 ============================ */
+function firstActionTaskId() {
+  if (selectedId && getTask(selectedId)) return selectedId;
+  for (const id of selectedIds) if (getTask(id)) return id;
+  const open = orderedOpenTasks();
+  if (open.length) return open[0].id;
+  if (state && state.tasks.length) return state.tasks[0].id;
+  return null;
+}
+function openMoveMenuForTask(id) {
+  const t = getTask(id);
+  if (!t) { showToast('没有可移动的任务'); return; }
+  if (!selectedId) selectedId = id;
+  ctxTaskId = id;
+  ctxSub = 'move';
+  ctxSubParent = 'main';
+  ctxXY = { x: Math.max(16, Math.round((window.innerWidth - 260) / 2)), y: Math.max(80, Math.round(window.innerHeight * 0.18)) };
+  showMenu(taskSubMenuHTML(id, 'move'), ctxXY.x, ctxXY.y, null);
+}
+function buildCommandPaletteItems(query) {
+  const q = String(query == null ? '' : query).trim().toLowerCase();
+  const match = (label) => !q || String(label).toLowerCase().includes(q);
+  const items = [];
+  const pushCmd = (label, iconName, hint, run) => {
+    if (!match(label)) return;
+    items.push({ type: 'command', label, icon: iconName, hint: hint || '', run });
+  };
+  for (const s of SMART) pushCmd(`切换视图：${s.label}`, s.icon, '视图', () => switchView(s.id));
+  for (const l of (state ? state.lists : [])) pushCmd(`切换列表：${l.name}`, 'tasks', '视图', () => switchView('list:' + l.id));
+  const isList = view.startsWith('list:');
+  for (const [id, label] of SORTS) {
+    if (!isList && id === 'manual') continue;
+    pushCmd(`排序方式：${label}`, 'sort', '排序', () => setSortForView(id));
+  }
+  pushCmd('新建列表', 'plus', '列表', () => openListEditor(null));
+  pushCmd('移动所选任务…', 'move', '任务', () => openMoveMenuForTask(firstActionTaskId()));
+  for (const t of THEME_OPTIONS) pushCmd(`切换主题：${t.name}`, 'theme', '主题', () => { state.settings.theme = t.id; applyTheme(); persist(); renderAll(); });
+  for (const a of ACCENT_OPTIONS) pushCmd(`切换强调色：${a.name}`, 'theme', '强调色', () => { state.settings.accent = a.id; applyTheme(); persist(); renderAll(); });
+  pushCmd('切换迷你面板', 'mini', '窗口', () => setMiniMode(!miniMode));
+  pushCmd('导入数据', 'import', '数据', () => { handleCommand('import', { value: '' }); });
+  pushCmd('导出 JSON 备份', 'export', '数据', () => { handleCommand('export', { value: '' }); });
+  pushCmd('导出到 Excel', 'excel', '数据', () => { handleCommand('export-excel', { value: '' }); });
+  pushCmd('设置…', 'settings', '设置', () => { openSettings(); });
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  if (state && state.tasks) {
+    let count = 0;
+    for (const t of state.tasks) {
+      if (count >= 60) break;
+      const title = String(t.title || '');
+      const l = getList(t.listId);
+      if (tokens.length) {
+        const hay = [title, t.note || '', ...((t.steps || []).map((s) => s.title || '')), l ? l.name : ''].join(' ').toLowerCase();
+        if (!tokens.every((tok) => hay.includes(tok))) continue;
+      }
+      const label = tokens.length ? highlightTextWith(title, tokens) : esc(title);
+      items.push({ type: 'task', labelHtml: label, plain: title, icon: t.completed ? 'check-circle' : 'tasks', hint: (l ? l.name : '') + (t.completed ? ' · 已完成' : ''), taskId: t.id, run: () => openTaskDetail(t.id) });
+      count++;
+    }
+  }
+  return items;
+}
+function highlightTextWith(text, tokens) {
+  if (!window.TodoSearch || typeof TodoSearch.highlight !== 'function' || !tokens || !tokens.length) return esc(text);
+  try { return TodoSearch.highlight(String(text == null ? '' : text), tokens); } catch (_) { return esc(text); }
+}
+function renderCommandPalette(query, resetIndex) {
+  const list = $('cmdList');
+  if (!list) return;
+  cmdQuery = query == null ? '' : String(query);
+  cmdItems = buildCommandPaletteItems(cmdQuery);
+  if (resetIndex) cmdIndex = 0;
+  if (!cmdItems.length) {
+    list.innerHTML = '<div class="st-hint" style="padding:12px 10px">没有匹配的命令或任务</div>';
+    return;
+  }
+  if (cmdIndex >= cmdItems.length) cmdIndex = cmdItems.length - 1;
+  if (cmdIndex < 0) cmdIndex = 0;
+  list.innerHTML = cmdItems.map((it, i) => {
+    const labelHtml = it.type === 'task' ? it.labelHtml : esc(it.label);
+    const kind = it.type === 'task' ? '任务' : (it.hint || '命令');
+    return `<button type="button" class="cmd-item ${i === cmdIndex ? 'sel' : ''}" role="option" aria-selected="${i === cmdIndex}" data-index="${i}">
+      ${ico(it.icon || 'info', 'ic ic-16')}
+      <span class="cmd-label">${labelHtml}</span>
+      <span class="cmd-kind">${esc(kind)}</span>
+    </button>`;
+  }).join('');
+  const sel = list.querySelector('.cmd-item.sel');
+  if (sel && sel.scrollIntoView) { try { sel.scrollIntoView({ block: 'nearest' }); } catch (_) { /* 忽略 */ } }
+}
+function openCommandPalette() {
+  cmdOpen = true;
+  cmdOpener = document.activeElement;
+  cmdQuery = '';
+  cmdIndex = 0;
+  const overlay = $('cmdOverlay');
+  const pal = $('cmdPalette');
+  const input = $('cmdInput');
+  if (overlay) overlay.classList.remove('hidden');
+  if (pal) pal.classList.remove('hidden');
+  if (input) input.value = '';
+  renderCommandPalette('', true);
+  setTimeout(() => {
+    const el = $('cmdInput');
+    if (el) { el.focus(); try { el.select(); } catch (_) { /* 忽略 */ } }
+  }, 0);
+}
+function closeCommandPalette() {
+  if (!cmdOpen) {
+    const pal = $('cmdPalette');
+    if (pal) pal.classList.add('hidden');
+    const overlay = $('cmdOverlay');
+    if (overlay) overlay.classList.add('hidden');
+    return;
+  }
+  cmdOpen = false;
+  cmdQuery = '';
+  cmdItems = [];
+  const overlay = $('cmdOverlay');
+  if (overlay) overlay.classList.add('hidden');
+  const pal = $('cmdPalette');
+  if (pal) pal.classList.add('hidden');
+  const list = $('cmdList');
+  if (list) list.innerHTML = '';
+  const opener = cmdOpener;
+  cmdOpener = null;
+  if (opener && document.contains(opener) && typeof opener.focus === 'function') {
+    try { opener.focus({ preventScroll: true }); } catch (_) { /* 忽略 */ }
+  }
+}
+function executeCommandItem(index) {
+  const item = cmdItems[index];
+  if (!item || typeof item.run !== 'function') return;
+  closeCommandPalette();
+  try { item.run(); } catch (err) { showToast('命令执行失败：' + ((err && err.message) || '未知错误')); }
+}
+function moveCommandPaletteSelection(delta) {
+  if (!cmdItems.length) return;
+  cmdIndex = (cmdIndex + delta + cmdItems.length) % cmdItems.length;
+  renderCommandPalette(cmdQuery, false);
 }
 
 /* ============================ 内联编辑 ============================ */
@@ -3964,12 +5605,26 @@ function initCustomControls() {
 function dismissTopLayer() {
   if (inlineEditCancel) { inlineEditCancel(); return true; }
   if (neuMenuEl && !neuMenuEl.classList.contains('hidden')) { closeNeuMenu(); return true; }
+  if (cmdOpen || ($('cmdPalette') && !$('cmdPalette').classList.contains('hidden'))) { closeCommandPalette(); return true; }
   if (!$('popMenu').classList.contains('hidden')) { closeMenu(); return true; }
+  const modalMask = $('modalMask');
+  if (modalMask && !modalMask.classList.contains('hidden')) {
+    if (!modalBlocking) closeModal();
+    return true;
+  }
+  const settingsMask = $('settingsMask');
+  if (settingsMask && !settingsMask.classList.contains('hidden')) { closeSettings(); return true; }
   if (!$('addOptions').classList.contains('hidden')) { closeAddOptions(); return true; }
   if (!$('newListEditor').classList.contains('hidden')) { closeListEditor(); return true; }
   if (detailEditor) { detailEditor = null; renderDetail(); return true; }
-  if (!$('modalMask').classList.contains('hidden')) { closeModal(); return true; }
-  if (!$('settingsMask').classList.contains('hidden')) { closeSettings(); return true; }
+  if (selectedIds.size > 0 || multiSelectActive) {
+    clearSelection();
+    selectedId = null; detailEditor = null;
+    document.querySelectorAll('.task-item.selected').forEach((x) => x.classList.remove('selected', 'is-selected'));
+    if (miniMode) { miniDetail = false; renderMini(); }
+    else { renderDetail(); renderTasks(); }
+    return true;
+  }
   if (selectedId) {
     selectedId = null; detailEditor = null;
     if (miniMode) { miniDetail = false; renderMini(); }
@@ -3979,6 +5634,375 @@ function dismissTopLayer() {
   if (searchText) { clearSearch(); return true; }
   if (miniMode && miniDetail) { miniDetail = false; renderMini(); return true; }
   return false;
+}
+
+/* ---------- v1.5 键盘导航 / 快捷键 ---------- */
+function isEditableElement(el) {
+  if (!el) return false;
+  const tag = String(el.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!el.isContentEditable;
+}
+function isClickableFocus(el) {
+  if (!el) return false;
+  const tag = String(el.tagName || '').toUpperCase();
+  if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
+  const role = el.getAttribute && el.getAttribute('role');
+  return role === 'button' || role === 'menuitem' || role === 'menuitemradio' || role === 'switch';
+}
+function focusSearchInput() {
+  if (miniMode) {
+    setMiniMode(false, { silent: true });
+    setTimeout(() => {
+      const si = $('searchInput');
+      if (si) { si.focus(); try { si.select(); } catch (_) { /* 忽略 */ } }
+    }, 60);
+  } else {
+    expandSidebar();
+    const si = $('searchInput');
+    if (si) { si.focus(); try { si.select(); } catch (_) { /* 忽略 */ } }
+  }
+}
+function selectTaskFromKeyboard(id) {
+  const t = getTask(id);
+  if (!t) return;
+  selectedId = id;
+  detailEditor = null;
+  selectedIds = new Set([id]);
+  multiSelectActive = false;
+  lastClickedId = id;
+  if (miniMode) {
+    renderMini();
+    if (!miniDetail) {
+      const rows = document.querySelectorAll('#miniList .mini-task');
+      for (const row of rows) {
+        if (row.dataset.id === id) {
+          if (row.scrollIntoView) { try { row.scrollIntoView({ block: 'nearest' }); } catch (_) { /* 忽略 */ } }
+          break;
+        }
+      }
+    }
+    return;
+  }
+  document.querySelectorAll('#taskList > .task-item, #completedList > .task-item').forEach((el) => {
+    const on = el.dataset.id === id;
+    el.classList.toggle('selected', on);
+    el.classList.toggle('is-selected', on);
+  });
+  renderDetail();
+  renderBulkBar();
+  const row = findTaskRow(id);
+  if (row && row.scrollIntoView) { try { row.scrollIntoView({ block: 'nearest' }); } catch (_) { /* 忽略 */ } }
+}
+function moveTaskSelection(delta) {
+  const open = orderedOpenTasks();
+  if (!open.length) return;
+  let idx = open.findIndex((t) => t.id === selectedId);
+  if (idx < 0) idx = delta > 0 ? 0 : open.length - 1;
+  else idx = Math.max(0, Math.min(open.length - 1, idx + delta));
+  const target = open[idx];
+  if (target) selectTaskFromKeyboard(target.id);
+}
+function currentActionTaskId() {
+  if (selectedId && getTask(selectedId)) return selectedId;
+  for (const id of selectedIds) if (getTask(id)) return id;
+  return null;
+}
+function toggleSelectedTask() {
+  const id = currentActionTaskId();
+  if (!id) return;
+  toggleTask(id, { animate: false });
+}
+function deleteSelectedTaskAction() {
+  if (!miniMode && selectedIds.size > 1) { bulkDeleteSelected(); return; }
+  const id = currentActionTaskId();
+  if (id) deleteTask(id);
+}
+function renameSelectedTask() {
+  const id = currentActionTaskId();
+  if (id) beginRenameTask(id);
+}
+function openMoveForSelection() {
+  const ids = bulkIds();
+  if (ids.length > 1) {
+    ctxXY = { x: Math.max(16, Math.round((window.innerWidth - 260) / 2)), y: Math.max(80, Math.round(window.innerHeight * 0.18)) };
+    showMenu(bulkMenuListHTML('bulk-move-list', '移动所选任务到…'), ctxXY.x, ctxXY.y, null);
+    return;
+  }
+  const id = firstActionTaskId();
+  if (id) openMoveMenuForTask(id);
+  else showToast('没有可移动的任务');
+}
+function duplicateSelectedTaskAction() {
+  const ids = bulkIds();
+  if (ids.length > 1) {
+    pushUndo('批量复制任务');
+    for (const id of ids) {
+      const src = getTask(id);
+      if (src) state.tasks.push(createTaskCopy(src, listIdOfView() || src.listId || defaultListId()));
+    }
+    persist();
+    renderAll();
+    showToast(`已复制 ${ids.length} 项`, { action: '撤销', duration: 5000, onAction: undo });
+    return;
+  }
+  const id = currentActionTaskId();
+  if (!id) { showToast('请先选择任务'); return; }
+  duplicateTaskToCurrentList(id);
+}
+function handleMenuKeydown(e, pop) {
+  const key = e.key;
+  if (key === 'Tab') {
+    if (pop.contains(document.activeElement)) { trapFocus(pop, e); }
+    return true;
+  }
+  if (key === 'Escape') return false;
+  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
+    const items = Array.from(pop.querySelectorAll('.pm-item:not([aria-disabled="true"]), [role="menuitemradio"]:not([aria-disabled="true"])'));
+    if (!items.length) return true;
+    e.preventDefault();
+    let i = items.indexOf(document.activeElement);
+    let next = 0;
+    if (key === 'End') next = items.length - 1;
+    else if (key === 'ArrowDown') next = (i + 1 + items.length) % items.length;
+    else if (key === 'ArrowUp') next = (i - 1 + items.length) % items.length;
+    else next = 0;
+    items[next].focus();
+    return true;
+  }
+  if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+    const ae = document.activeElement;
+    if (ae && pop.contains(ae) && ae.matches && ae.matches('.pm-item, [role="menuitem"], [role="menuitemradio"], button')) {
+      e.preventDefault();
+      ae.click();
+      return true;
+    }
+  }
+  return true;
+}
+function handleShortcut(e) {
+  if (e.isComposing) return;
+  const key = e.key;
+  if (settingsOpening && key === 'Escape') {
+    e.preventDefault();
+    settingsOpenSeq++;
+    settingsOpening = false;
+    return;
+  }
+  const lower = key == null ? '' : String(key).toLowerCase();
+  const tgt = e.target;
+  const ctrl = e.ctrlKey || e.metaKey;
+  const alt = e.altKey;
+
+  /* 模态确认框：Enter 确认 / Esc 取消 / Tab 循环 */
+  const modalMask = $('modalMask');
+  if (modalMask && !modalMask.classList.contains('hidden')) {
+    if (key === 'Escape') {
+      e.preventDefault();
+      dismissTopLayer();
+      return;
+    }
+    if (key === 'Tab') { if (modalMask.contains(document.activeElement)) trapFocus(modalMask, e); return; }
+    if (key === 'Enter' && !e.isComposing) {
+      const ae = document.activeElement;
+      if (ae && ae.tagName === 'TEXTAREA') return;
+      if (ae && ae.closest && ae.closest('#modalBody') && ae.tagName === 'BUTTON') return;
+      e.preventDefault();
+      if (ae === $('modalCancel')) { closeModal(); return; }
+      const fn = modalOkFn;
+      closeModal();
+      if (fn) fn();
+      return;
+    }
+    return;
+  }
+
+  /* Esc：严格逐层（内联编辑 → 下拉 → 命令面板 → 菜单 → 添加小窗 → 列表编辑器 → 详情编辑器 → 确认框 → 设置 → 多选/选中 → 搜索 → 迷你详情） */
+  if (key === 'Escape') {
+    if (dismissTopLayer()) { e.preventDefault(); }
+    return;
+  }
+
+  /* 命令面板打开时，方向键 / 回车 / Tab 由此层处理 */
+  if (cmdOpen) {
+    if (ctrl && lower === 'k') { e.preventDefault(); closeCommandPalette(); return; }
+    if (key === 'ArrowDown') { e.preventDefault(); moveCommandPaletteSelection(1); return; }
+    if (key === 'ArrowUp') { e.preventDefault(); moveCommandPaletteSelection(-1); return; }
+    if (key === 'Home') { e.preventDefault(); cmdIndex = 0; renderCommandPalette(cmdQuery, false); return; }
+    if (key === 'End') { e.preventDefault(); cmdIndex = Math.max(0, cmdItems.length - 1); renderCommandPalette(cmdQuery, false); return; }
+    if (key === 'Enter') { e.preventDefault(); executeCommandItem(cmdIndex); return; }
+    if (key === 'Tab') { trapFocus($('cmdPalette'), e); return; }
+    return;
+  }
+
+  /* 设置弹窗层 */
+  const settingsMask = $('settingsMask');
+  if (settingsMask && !settingsMask.classList.contains('hidden')) {
+    if (key === 'Tab') {
+      if (settingsMask.contains(document.activeElement)) trapFocus(settingsMask, e);
+      return;
+    }
+    if (key === 'Enter' && !e.isComposing && tgt && tgt.id === 'stGlobalShortcut') {
+      e.preventDefault();
+      applyGlobalShortcutFromSettings();
+      return;
+    }
+    return;
+  }
+
+  /* 菜单弹层键盘 */
+  const pop = $('popMenu');
+  if (pop && !pop.classList.contains('hidden')) {
+    handleMenuKeydown(e, pop);
+    return;
+  }
+
+  /* 内联编辑兜底 */
+  if (inlineEditCancel) return;
+
+  /* 自绘下拉 */
+  if (neuMenuEl && !neuMenuEl.classList.contains('hidden')) {
+    if (['ArrowDown', 'ArrowUp'].includes(key)) {
+      const items = Array.from(neuMenuEl.querySelectorAll('.neu-menu-item'));
+      if (items.length) {
+        e.preventDefault();
+        let i = items.indexOf(document.activeElement);
+        const next = (i + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        items[next].focus();
+        return;
+      }
+    }
+    return;
+  }
+
+  /* 全局 Ctrl 快捷键（输入框内也允许） */
+  if (ctrl && !alt) {
+    if (lower === 'k') { e.preventDefault(); openCommandPalette(); return; }
+    if (lower === 'n') { e.preventDefault(); focusAddInput(); return; }
+    if (lower === 'f') { e.preventDefault(); focusSearchInput(); return; }
+  }
+
+  /* 输入控件内：只处理特定的输入框回车，不触发任务快捷键 */
+  if (isEditableElement(tgt)) {
+    if (key === 'Enter' && !e.isComposing && tgt) {
+      if (tgt.id === 'dStepInput') {
+        e.preventDefault();
+        const val = tgt.value.trim();
+        if (!val || !selectedId) return;
+        const t = getTask(selectedId); if (!t) return;
+        t.steps = t.steps || [];
+        t.steps.push({ id: uid(), title: val, done: false });
+        t.updatedAt = Date.now();
+        persist(); renderAll();
+        setTimeout(() => { const i = $('dStepInput'); if (i) i.focus(); }, 20);
+        return;
+      }
+      if (tgt.classList && tgt.classList.contains('task-step-input')) {
+        e.preventDefault();
+        const val = tgt.value.trim();
+        const tid = tgt.dataset.id;
+        if (!val || !tid) return;
+        const t = getTask(tid); if (!t) return;
+        t.steps = t.steps || [];
+        t.steps.push({ id: uid(), title: val, done: false });
+        t.updatedAt = Date.now();
+        expandedSteps.add(tid);
+        persist(); renderTasks(); renderDetail();
+        setTimeout(() => { const list = document.querySelectorAll('.task-step-input'); for (const inp of list) if (inp.dataset.id === tid) { inp.focus(); break; } }, 20);
+        return;
+      }
+      if (tgt.classList && tgt.classList.contains('mini-step-input')) {
+        e.preventDefault();
+        const val = tgt.value.trim();
+        const tid = tgt.dataset.id;
+        if (!val || !tid) return;
+        const t = getTask(tid); if (!t) return;
+        t.steps = t.steps || [];
+        t.steps.push({ id: uid(), title: val, done: false });
+        t.updatedAt = Date.now();
+        persist(); renderMini();
+        setTimeout(() => { const el = document.querySelector(`.mini-step-input[data-id="${tid}"]`); if (el) el.focus(); }, 20);
+        return;
+      }
+      if (tgt.id === 'newListName') {
+        e.preventDefault();
+        commitListEditor();
+        return;
+      }
+      if (tgt.id === 'stGlobalShortcut') {
+        e.preventDefault();
+        applyGlobalShortcutFromSettings();
+        return;
+      }
+    }
+    return;
+  }
+
+  /* 角色按钮 Enter/Space 激活 */
+  const ae = document.activeElement;
+  if ((key === 'Enter' || key === ' ') && ae && ae.matches && ae.matches('[role="button"][data-act], [role="option"][data-act]')) {
+    e.preventDefault();
+    ae.click();
+    return;
+  }
+
+  /* Ctrl 组合快捷键 */
+  if (ctrl && !alt) {
+    if (lower === 'z') {
+      e.preventDefault();
+      if (!e.shiftKey) undo();
+      return;
+    }
+    if (lower === 'm') { e.preventDefault(); openMoveForSelection(); return; }
+    if (lower === 'd') { e.preventDefault(); duplicateSelectedTaskAction(); return; }
+    if (lower === 'a') {
+      e.preventDefault();
+      if (miniMode) { showToast('小面板暂不支持多选'); return; }
+      selectAllVisibleOpen();
+      return;
+    }
+    if (!e.shiftKey && ['1', '2', '3', '4', '5'].includes(key)) {
+      e.preventDefault();
+      if (key === '1') switchView('upcoming');
+      else if (key === '2') switchView('important');
+      else if (key === '3') switchView('planned');
+      else if (key === '4') switchView('todaydone');
+      else {
+        let targetView = lastListView;
+        if (!targetView || !targetView.startsWith('list:') || !getList(targetView.slice(5))) targetView = 'list:' + defaultListId();
+        switchView(targetView);
+      }
+      return;
+    }
+    return;
+  }
+  if (alt) return;
+
+  /* 无修饰键任务快捷键（表驱动） */
+  const isActivationKey = key === 'Enter' || key === 'F2';
+  if (isActivationKey && isClickableFocus(ae)) return;
+  if (key === ' ' || key === 'Spacebar' || e.code === 'Space') {
+    if (isClickableFocus(ae)) return;
+    if (!currentActionTaskId() && !(selectedIds.size > 1)) return;
+    e.preventDefault();
+    toggleSelectedTask();
+    return;
+  }
+  const keyTable = {
+    arrowdown: () => moveTaskSelection(1),
+    arrowup: () => moveTaskSelection(-1),
+    x: () => deleteSelectedTaskAction(),
+    f2: () => renameSelectedTask(),
+    enter: () => renameSelectedTask(),
+    delete: () => deleteSelectedTaskAction(),
+  };
+  const mappedKey = lower === 'arrowdown' ? 'arrowdown' : lower === 'arrowup' ? 'arrowup'
+    : lower === 'f2' ? 'f2' : lower === 'enter' ? 'enter' : lower === 'delete' ? 'delete' : (lower === 'x' ? 'x' : '');
+  if (mappedKey && typeof keyTable[mappedKey] === 'function') {
+    if ((mappedKey === 'arrowdown' || mappedKey === 'arrowup') && !orderedOpenTasks().length) return;
+    if ((mappedKey === 'x' || mappedKey === 'delete' || mappedKey === 'f2' || mappedKey === 'enter') && !currentActionTaskId() && !bulkIds().length) return;
+    e.preventDefault();
+    keyTable[mappedKey]();
+  }
 }
 
 /* ============================ 事件绑定 ============================ */
@@ -4019,7 +6043,7 @@ function bindEvents() {
       if (menuItem.getAttribute('aria-disabled') === 'true') return;
       const cmd = menuItem.dataset.cmd;
       await handleCommand(cmd, menuItem.dataset);
-      const keepOpen = ['task-move-sub', 'task-copy-sub', 'task-sub-back'];
+      const keepOpen = ['task-move-sub', 'task-copy-sub', 'task-sub-back', 'task-due-sub', 'task-organize-sub', 'more-sort-sub', 'more-group-sub', 'more-export-sub', 'more-main', 'mini-sort-sub', 'mini-view-main'];
       if (!keepOpen.includes(cmd)) closeMenu();
       return;
     }
@@ -4029,8 +6053,9 @@ function bindEvents() {
     if (tgt.id === 'modalMask') { if (!modalBlocking) closeModal(); return; }
     const el = tgt.closest('[data-act]');
     if (el) { await handleAction(el, e); return; }
-    if (!miniMode && selectedId && !tgt.closest('#detail') && !tgt.closest('#addBox') && !tgt.closest('#popMenu') && !tgt.closest('.task-item') && !tgt.closest('#settingsMask') && !tgt.closest('#modalMask') && !tgt.closest('#toast') && !tgt.closest('#mainFooter') && !tgt.closest('.completed-section')) {
+    if (!miniMode && (selectedId || selectedIds.size || multiSelectActive) && !tgt.closest('#detail') && !tgt.closest('#addBox') && !tgt.closest('#popMenu') && !tgt.closest('.task-item') && !tgt.closest('#settingsMask') && !tgt.closest('#modalMask') && !tgt.closest('#toast') && !tgt.closest('#mainFooter') && !tgt.closest('.completed-section') && !tgt.closest('#bulkBar') && !tgt.closest('#cmdPalette') && !tgt.closest('#cmdOverlay') && !tgt.closest('#searchFilters') && !tgt.closest('.search-chip')) {
       selectedId = null; detailEditor = null;
+      clearSelection();
       document.querySelectorAll('.task-item.selected').forEach((x) => x.classList.remove('selected', 'is-selected'));
       renderDetail();
       renderTasks();
@@ -4042,7 +6067,7 @@ function bindEvents() {
     const ti = e.target.closest && e.target.closest('.task-item, .mini-task');
     if (ti && ti.dataset.id) {
       e.preventDefault();
-      ctxTaskId = ti.dataset.id; ctxSub = null;
+      ctxTaskId = ti.dataset.id; ctxSub = null; ctxSubParent = null;
       ctxXY = { x: e.clientX, y: e.clientY };
       showMenu(taskMenuHTML(ctxTaskId), e.clientX, e.clientY);
       return;
@@ -4119,8 +6144,12 @@ function bindEvents() {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
         searchText = value;
+        searchQueryCache = null;
+        if (!value.trim()) searchUI = { listId: '', status: 'all', important: false };
+        pruneSelectedIds();
         renderSidebar();
         renderHeader();
+        renderSearchFilters();
         renderTasks();
         renderFooter();
         renderMini();
@@ -4139,7 +6168,11 @@ function bindEvents() {
     addInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addTask(); }
     });
-    addInput.addEventListener('input', (e) => $('addSubmit').classList.toggle('hidden', !e.target.value.trim()));
+    addInput.addEventListener('input', (e) => {
+      $('addSubmit').classList.toggle('hidden', !e.target.value.trim());
+      if (!e.target.value) parseDisabledKinds = new Set();
+      renderAddPreview();
+    });
   }
   $('addPlus').addEventListener('click', addTask);
   $('addSubmit').addEventListener('click', addTask);
@@ -4180,12 +6213,53 @@ function bindEvents() {
   });
   $('miniAddBtn').addEventListener('click', addMiniTask);
   const miniAddInput = $('miniAddInput');
-  if (miniAddInput) miniAddInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addMiniTask(); } });
+  if (miniAddInput) {
+    miniAddInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addMiniTask(); } });
+    miniAddInput.addEventListener('input', (e) => {
+      if (!e.target.value) parseDisabledKinds = new Set();
+      renderAddPreview();
+    });
+  }
+  const toggleMiniPanel = (kind, anchor) => {
+    const pop = document.querySelector('.ed-pop[data-add-ed]');
+    if (pop && (pop.dataset.miniKind || 'due') === kind) { closeMenu(); return; }
+    openMiniAddPanel(kind, anchor);
+  };
   $('miniAddDue').addEventListener('click', (e) => {
     e.stopPropagation();
-    const pop = document.querySelector('.ed-pop[data-add-ed]');
-    if (pop) { closeMenu(); return; }
-    openMiniAddDue(e.currentTarget);
+    toggleMiniPanel('due', e.currentTarget);
+  });
+  $('miniAddRemind').addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleMiniPanel('remind', e.currentTarget);
+  });
+  $('miniAddRepeat').addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleMiniPanel('repeat', e.currentTarget);
+  });
+
+  /* ---------- 命令面板 ---------- */
+  const cmdInput = $('cmdInput');
+  if (cmdInput) {
+    cmdInput.addEventListener('input', () => {
+      cmdQuery = cmdInput.value;
+      renderCommandPalette(cmdQuery, true);
+    });
+  }
+  const cmdList = $('cmdList');
+  if (cmdList) {
+    cmdList.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const item = e.target.closest && e.target.closest('.cmd-item');
+      if (!item) return;
+      const idx = Number(item.dataset.index);
+      if (Number.isInteger(idx)) executeCommandItem(idx);
+    });
+  }
+  const cmdOverlay = $('cmdOverlay');
+  if (cmdOverlay) cmdOverlay.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeCommandPalette();
   });
 
   /* ---------- 列表编辑器 ---------- */
@@ -4203,12 +6277,12 @@ function bindEvents() {
   /* ---------- Toast ---------- */
   const toastEl = $('toast');
   if (toastEl) {
-    toastEl.addEventListener('mouseenter', () => { if (toastEl.classList.contains('show')) clearTimeout(toastTimer); });
-    toastEl.addEventListener('mouseleave', () => {
-      if (toastEl.classList.contains('show')) {
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => hideToast(), 1600);
-      }
+    toastEl.addEventListener('mouseenter', pauseToast);
+    toastEl.addEventListener('mouseleave', resumeToast);
+    toastEl.addEventListener('focusin', pauseToast);
+    toastEl.addEventListener('focusout', (e) => {
+      if (e.relatedTarget && toastEl.contains(e.relatedTarget)) return;
+      resumeToast();
     });
   }
 
@@ -4284,6 +6358,43 @@ function bindEvents() {
         if (hEl) hEl.value = h;
         if (mEl) mEl.value = mm;
       }
+      renderAddPreview();
+      return;
+    }
+    if (act === 'mini-rem-n' || act === 'mini-rem-u') {
+      if (!miniAddOpts.due) return;
+      const box = el.closest && el.closest('.ed-pop[data-add-ed]');
+      if (!box) return;
+      const nEl = box.querySelector('[data-act="mini-rem-n"]');
+      const uEl = box.querySelector('[data-act="mini-rem-u"]');
+      const n = clampInt(nEl && nEl.value, 1, 999, 1);
+      const unit = (uEl && uEl.value) || 'hour';
+      miniAddOpts.remindOffsetMin = n * unitMinutes(unit);
+      miniAddOpts.remindAt = null;
+      refreshMiniAddPopup();
+      renderAddPreview();
+      return;
+    }
+    if (act === 'mini-remind-h' || act === 'mini-remind-m') {
+      if (miniAddOpts.due) return;
+      const box = el.closest && el.closest('.ed-pop[data-add-ed]');
+      if (!box) return;
+      const hEl = box.querySelector('[data-act="mini-remind-h"]');
+      const mEl = box.querySelector('[data-act="mini-remind-m"]');
+      const hv = hEl ? String(hEl.value).trim() : '';
+      const mv = mEl ? String(mEl.value).trim() : '';
+      const draft = ensureMiniRemindDraft();
+      const prevH = draft.h, prevM = draft.m;
+      draft.h = hv; draft.m = mv;
+      if (!applyMiniAbsoluteReminder()) {
+        draft.h = prevH; draft.m = prevM;
+        showToast('提醒时间需晚于当前时间');
+        if (hEl) hEl.value = prevH == null ? '' : prevH;
+        if (mEl) mEl.value = prevM == null ? '' : prevM;
+        return;
+      }
+      refreshMiniAddPopup();
+      renderAddPreview();
       return;
     }
     if (act === 'de-repeat') {
@@ -4338,139 +6449,7 @@ function bindEvents() {
   });
 
   /* ---------- 键盘 ---------- */
-  document.addEventListener('keydown', (e) => {
-    const key = e.key;
-    const tgt = e.target;
-    const tag = (tgt && tgt.tagName) || '';
-    /* 模态确认框：Enter 确认 / Esc 取消 / Tab 循环 */
-    const modalMask = $('modalMask');
-    if (modalMask && !modalMask.classList.contains('hidden')) {
-      if (key === 'Escape') { e.preventDefault(); if (!modalBlocking) closeModal(); return; }
-      if (key === 'Tab') { trapFocus(modalMask, e); return; }
-      if (key === 'Enter' && !e.isComposing) {
-        const ae = document.activeElement;
-        if (ae && ae.tagName === 'TEXTAREA') return;
-        if (ae && ae.closest && ae.closest('#modalBody') && ae.tagName === 'BUTTON') return;
-        e.preventDefault();
-        if (ae === $('modalCancel')) { closeModal(); return; }
-        const fn = modalOkFn;
-        closeModal();
-        if (fn) fn();
-        return;
-      }
-      return;
-    }
-    /* 设置弹窗 Tab 循环 */
-    const settingsMask = $('settingsMask');
-    if (settingsMask && !settingsMask.classList.contains('hidden') && key === 'Tab') {
-      if (settingsMask.contains(document.activeElement)) { trapFocus(settingsMask, e); return; }
-    }
-    /* 弹层内 Tab 循环 */
-    const popMenuEl = $('popMenu');
-    if (popMenuEl && !popMenuEl.classList.contains('hidden') && key === 'Tab') {
-      if (popMenuEl.contains(document.activeElement)) { trapFocus(popMenuEl, e); return; }
-    }
-    /* 内联编辑中的 Esc 由内联编辑器自身处理（stopPropagation），这里兜底 */
-    if (key === 'Escape' && inlineEditCancel) { e.preventDefault(); inlineEditCancel(); return; }
-    /* 自定义下拉箭头 */
-    if (neuMenuEl && !neuMenuEl.classList.contains('hidden')) {
-      if (key === 'Escape') { e.preventDefault(); closeNeuMenu(); return; }
-    }
-    /* Esc 严格逐层 */
-    if (key === 'Escape') {
-      if (dismissTopLayer()) { e.preventDefault(); return; }
-    }
-    /* 快捷键 */
-    if ((e.ctrlKey || e.metaKey) && key.toLowerCase() === 'n') {
-      e.preventDefault();
-      focusAddInput();
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && key.toLowerCase() === 'f') {
-      e.preventDefault();
-      if (miniMode) {
-        setMiniMode(false, { silent: true });
-        setTimeout(() => { const si = $('searchInput'); if (si) { si.focus(); try { si.select(); } catch (_) {} } }, 60);
-      } else {
-        expandSidebar();
-        const si = $('searchInput');
-        if (si) { si.focus(); try { si.select(); } catch (_) {} }
-      }
-      return;
-    }
-    if (key === 'Delete' && selectedId && !/^(INPUT|TEXTAREA|SELECT)$/.test(tag) && !(tgt && tgt.isContentEditable)) {
-      if (!$('modalMask').classList.contains('hidden') || !$('settingsMask').classList.contains('hidden')) return;
-      e.preventDefault();
-      deleteTask(selectedId);
-      return;
-    }
-    /* 步骤输入回车 */
-    if (key === 'Enter' && !e.isComposing && tgt && tgt.id === 'dStepInput') {
-      e.preventDefault();
-      const val = tgt.value.trim();
-      if (!val || !selectedId) return;
-      const t = getTask(selectedId); if (!t) return;
-      t.steps = t.steps || [];
-      t.steps.push({ id: uid(), title: val, done: false });
-      t.updatedAt = Date.now();
-      persist(); renderAll();
-      setTimeout(() => { const i = $('dStepInput'); if (i) i.focus(); }, 20);
-      return;
-    }
-    if (key === 'Enter' && !e.isComposing && tgt && tgt.classList && tgt.classList.contains('task-step-input')) {
-      e.preventDefault();
-      const val = tgt.value.trim();
-      const tid = tgt.dataset.id;
-      if (!val || !tid) return;
-      const t = getTask(tid); if (!t) return;
-      t.steps = t.steps || [];
-      t.steps.push({ id: uid(), title: val, done: false });
-      t.updatedAt = Date.now();
-      expandedSteps.add(tid);
-      persist(); renderTasks(); renderDetail();
-      setTimeout(() => { const list = document.querySelectorAll('.task-step-input'); for (const inp of list) if (inp.dataset.id === tid) { inp.focus(); break; } }, 20);
-      return;
-    }
-    if (key === 'Enter' && !e.isComposing && tgt && tgt.classList && tgt.classList.contains('mini-step-input')) {
-      e.preventDefault();
-      const val = tgt.value.trim();
-      const tid = tgt.dataset.id;
-      if (!val || !tid) return;
-      const t = getTask(tid); if (!t) return;
-      t.steps = t.steps || [];
-      t.steps.push({ id: uid(), title: val, done: false });
-      t.updatedAt = Date.now();
-      persist(); renderMini();
-      setTimeout(() => { const el = document.querySelector(`.mini-step-input[data-id="${tid}"]`); if (el) el.focus(); }, 20);
-      return;
-    }
-    /* 列表编辑器回车 */
-    if (key === 'Enter' && !e.isComposing && tgt && tgt.id === 'newListName') {
-      e.preventDefault();
-      commitListEditor();
-      return;
-    }
-    /* 菜单键盘导航 */
-    const pop = $('popMenu');
-    if (pop && !pop.classList.contains('hidden') && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
-      const items = Array.from(pop.querySelectorAll('.pm-item:not([aria-disabled="true"]), [role="menuitemradio"]:not([aria-disabled="true"])'));
-      if (items.length) {
-        e.preventDefault();
-        let i = items.indexOf(document.activeElement);
-        let next = 0;
-        if (key === 'End') next = items.length - 1;
-        else if (key === 'ArrowDown') next = (i + 1 + items.length) % items.length;
-        else if (key === 'ArrowUp') next = (i - 1 + items.length) % items.length;
-        items[next].focus();
-        return;
-      }
-    }
-    /* 角色按钮的 Enter / Space */
-    if ((key === 'Enter' || key === ' ') && document.activeElement && document.activeElement.matches && document.activeElement.matches('[role="button"][data-act]')) {
-      e.preventDefault();
-      document.activeElement.click();
-    }
-  });
+  document.addEventListener('keydown', handleShortcut);
 
   /* ---------- 双击内联编辑 / 列表编辑 ---------- */
   document.addEventListener('dblclick', (e) => {
@@ -4579,16 +6558,27 @@ function bindEvents() {
       return;
     }
     if (!dragId) return;
+    const overList = e.target.closest && e.target.closest('.list-item');
+    if (overList && overList.dataset.list) {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = (e.ctrlKey || e.metaKey || e.altKey) ? 'copy' : 'move';
+      document.querySelectorAll('.list-item.list-drop').forEach((x) => x.classList.remove('list-drop'));
+      overList.classList.add('list-drop');
+      document.querySelectorAll('.drop-target, .step-drop-target').forEach((x) => x.classList.remove('drop-target', 'step-drop-target'));
+      return;
+    }
+    document.querySelectorAll('.list-item.list-drop').forEach((x) => x.classList.remove('list-drop'));
     const item = e.target.closest && e.target.closest('.task-item');
     if (!item) {
       if (e.target.closest && e.target.closest('#taskList')) {
         e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        if (e.dataTransfer) e.dataTransfer.dropEffect = shouldGroup() ? 'none' : 'move';
       }
       return;
     }
     e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const groupOk = sameGroupForDrag(dragId, item.dataset.id);
+    if (e.dataTransfer) e.dataTransfer.dropEffect = groupOk ? 'move' : 'none';
     const draggedEl = document.querySelector('.task-item.dragging');
     const rect = item.getBoundingClientRect();
     const ratio = rect.height ? (e.clientY - rect.top) / rect.height : 0.5;
@@ -4596,10 +6586,10 @@ function bindEvents() {
     const srcTask = getTask(dragId);
     const sameContainer = Boolean(draggedEl) && item.parentElement === draggedEl.parentElement;
     const inTaskList = Boolean(item.closest('#taskList'));
-    const canReorder = canDragReorder();
+    const canReorder = canDragReorder() && groupOk;
     const onStepChip = Boolean(e.target.closest && e.target.closest('.steps-toggle, .task-steps, .task-step'));
-    const asStep = item.dataset.id !== dragId && inTaskList && targetTask && !targetTask.completed && srcTask && !srcTask.completed && inTaskList && (onStepChip || (canReorder && ratio > 0.85));
-    const reorderOk = item.dataset.id !== dragId && sameContainer && inTaskList && canReorder;
+    const asStep = groupOk && item.dataset.id !== dragId && inTaskList && targetTask && !targetTask.completed && srcTask && !srcTask.completed && (onStepChip || (canReorder && ratio > 0.85));
+    const reorderOk = groupOk && item.dataset.id !== dragId && sameContainer && inTaskList && canReorder;
     document.querySelectorAll('.drop-target, .step-drop-target').forEach((x) => x.classList.remove('drop-target', 'step-drop-target'));
     if (asStep) item.classList.add('step-drop-target');
     else if (reorderOk) { item.classList.add('drop-target'); liveReorderTask(item, ratio < 0.5); }
@@ -4643,6 +6633,35 @@ function bindEvents() {
     }
     if (!dragId) return;
     const dragged = dragId;
+    const dropListEl = e.target.closest && e.target.closest('.list-item');
+    if (dropListEl && dropListEl.dataset.list) {
+      e.preventDefault();
+      dragId = null;
+      document.querySelectorAll('.dragging, .drop-target, .step-drop-target, .list-drop').forEach((x) => x.classList.remove('dragging', 'drop-target', 'step-drop-target', 'list-drop'));
+      const source = getTask(dragged);
+      const target = getList(dropListEl.dataset.list);
+      if (source && target) {
+        const copy = !!(e.ctrlKey || e.metaKey || e.altKey);
+        if (copy) {
+          pushUndo('复制任务');
+          const cp = createTaskCopy(source, target.id);
+          state.tasks.push(cp);
+          persist(); renderAll();
+          showToast(`已复制到「${target.name}」`, { action: '撤销', duration: 5000, onAction: undo });
+        } else if (source.listId !== target.id) {
+          pushUndo('移动任务');
+          source.listId = target.id;
+          source.updatedAt = Date.now();
+          persist(); renderAll();
+          showToast(`已移动到「${target.name}」`, { action: '撤销', duration: 5000, onAction: undo });
+        } else {
+          renderTasks();
+        }
+      } else {
+        renderTasks();
+      }
+      return;
+    }
     dragId = null;
     const item = e.target.closest && e.target.closest('.task-item');
     const draggedEl = document.querySelector('.task-item.dragging');
@@ -4650,6 +6669,7 @@ function bindEvents() {
     document.querySelectorAll('.dragging, .drop-target, .step-drop-target').forEach((x) => x.classList.remove('dragging', 'drop-target', 'step-drop-target'));
     if (item) {
       e.preventDefault();
+      if (!sameGroupForDrag(dragged, item.dataset.id)) { renderTasks(); return; }
       const rect = item.getBoundingClientRect();
       const ratio = rect.height ? (e.clientY - rect.top) / rect.height : 0.5;
       const target = item.dataset.id;
@@ -4675,7 +6695,7 @@ function bindEvents() {
       renderTasks();
       return;
     }
-    if (canReorder && e.target.closest && e.target.closest('#taskList') && draggedEl) {
+    if (canReorder && !shouldGroup() && e.target.closest && e.target.closest('#taskList') && draggedEl) {
       e.preventDefault();
       const list = $('taskList');
       if (list) list.appendChild(draggedEl);
@@ -4759,6 +6779,7 @@ async function boot() {
   await loadWinConfig();
   await refreshAutoStart();
   try { appInfo = await API.info(); } catch (_) { appInfo = null; }
+  await initGlobalShortcut();
 
   animateListOnce = true;
   renderAll();

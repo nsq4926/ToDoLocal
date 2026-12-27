@@ -397,7 +397,7 @@
     var n = parseInt(m[1], 10);
     var per = unitToMinutes(m[2]);
     if (!(n >= 0 && n <= 1000000) || !per) return null;
-    return { type: 'offset', offsetMin: n * per, len: len };
+    return { type: 'offset', offsetMin: n * per, len: len, raw: m[0], side: side };
   }
 
   /** 9点提醒 / 下午3点提醒 / 明天9点提醒（绝对时刻提醒） */
@@ -557,26 +557,26 @@
 
     r = matchReminder(s, 'start', ctx);
     if (r) {
-      if (ctx.disabled.has('remind') || ctx.state.remind) return { blocked: true };
+      if (ctx.disabled.has('remind') || ctx.state.remind) return { blocked: true, len: r.len, fragment: r };
       return { len: r.len, kind: 'remind', fragment: r };
     }
 
     r = matchRepeat(s, 'start');
     if (r) {
-      if (ctx.disabled.has('repeat')) return { blocked: true };
+      if (ctx.disabled.has('repeat')) return { blocked: true, len: r.len, fragment: r };
       if (ctx.state.repeat) return null;
       return { len: r.len, kind: 'repeat', fragment: r };
     }
 
     r = matchImportant(s, 'start');
     if (r) {
-      if (ctx.disabled.has('important')) return { blocked: true };
+      if (ctx.disabled.has('important')) return { blocked: true, len: r.len, fragment: r };
       return { len: r.len, kind: 'important', fragment: r };
     }
 
     r = matchList(s, 'start', ctx);
     if (r) {
-      if (ctx.disabled.has('list')) return { blocked: true };
+      if (ctx.disabled.has('list')) return { blocked: true, len: r.len, fragment: r };
       if (ctx.state.list) return null;
       return { len: r.len, kind: 'list', fragment: r };
     }
@@ -584,7 +584,7 @@
     if (!ctx.state.dueDateExplicit) {
       r = matchDateToken(s, 'start', ctx);
       if (r) {
-        if (ctx.disabled.has('due')) return { blocked: true };
+        if (ctx.disabled.has('due')) return { blocked: true, len: r.len, fragment: r };
         return { len: r.len, kind: 'due-date', fragment: r };
       }
     }
@@ -592,7 +592,7 @@
     if (!ctx.state.dueTime) {
       r = matchTimeToken(s, 'start');
       if (r) {
-        if (ctx.disabled.has('due')) return { blocked: true };
+        if (ctx.disabled.has('due')) return { blocked: true, len: r.len, fragment: r };
         return { len: r.len, kind: 'due-time', fragment: r };
       }
     }
@@ -605,26 +605,26 @@
 
     r = matchReminder(s, 'end', ctx);
     if (r) {
-      if (ctx.disabled.has('remind') || ctx.state.remind) return { blocked: true };
+      if (ctx.disabled.has('remind') || ctx.state.remind) return { blocked: true, len: r.len, fragment: r };
       return { len: r.len, kind: 'remind', fragment: r };
     }
 
     r = matchRepeat(s, 'end');
     if (r) {
-      if (ctx.disabled.has('repeat')) return { blocked: true };
+      if (ctx.disabled.has('repeat')) return { blocked: true, len: r.len, fragment: r };
       if (ctx.state.repeat) return null;
       return { len: r.len, kind: 'repeat', fragment: r };
     }
 
     r = matchImportant(s, 'end');
     if (r) {
-      if (ctx.disabled.has('important')) return { blocked: true };
+      if (ctx.disabled.has('important')) return { blocked: true, len: r.len, fragment: r };
       return { len: r.len, kind: 'important', fragment: r };
     }
 
     r = matchList(s, 'end', ctx);
     if (r) {
-      if (ctx.disabled.has('list')) return { blocked: true };
+      if (ctx.disabled.has('list')) return { blocked: true, len: r.len, fragment: r };
       if (ctx.state.list) return null;
       return { len: r.len, kind: 'list', fragment: r };
     }
@@ -632,7 +632,7 @@
     if (!ctx.state.dueDateExplicit) {
       r = matchDateToken(s, 'end', ctx);
       if (r) {
-        if (ctx.disabled.has('due')) return { blocked: true };
+        if (ctx.disabled.has('due')) return { blocked: true, len: r.len, fragment: r };
         return { len: r.len, kind: 'due-date', fragment: r };
       }
     }
@@ -640,7 +640,7 @@
     if (!ctx.state.dueTime) {
       r = matchTimeToken(s, 'end');
       if (r) {
-        if (ctx.disabled.has('due')) return { blocked: true };
+        if (ctx.disabled.has('due')) return { blocked: true, len: r.len, fragment: r };
         return { len: r.len, kind: 'due-time', fragment: r };
       }
     }
@@ -735,30 +735,89 @@
     };
 
     var s = raw.trim();
+    var prefixKept = '';
+    var suffixKept = '';
     var guard = 0;
 
-    while (s && guard++ < 64) {
+    function peelStart(str, len) {
+      var rest = str.slice(len);
+      var sep = (rest.match(/^[\s,，、;；。]+/) || [''])[0];
+      return { rest: trimStartSeparators(rest), piece: str.slice(0, len) + sep };
+    }
+    function peelEnd(str, len) {
+      var idx = str.length - len;
+      var before = str.slice(0, idx);
+      var sepm = before.match(/[\s,，、;；。]+$/);
+      var sep = sepm ? sepm[0] : '';
+      return { rest: trimEndSeparators(before), piece: sep + str.slice(idx) };
+    }
+    function bareHashAtStart(str) {
+      var m = /^#[^\s#，,。；;、!！~～]*/.exec(str);
+      return m && m[0].length ? m[0].length : 0;
+    }
+    function bareHashAtEnd(str) {
+      var m = /(^|[\s,，、;；。])#[^\s#，,。；;、!！~～]*$/.exec(str);
+      if (!m) return 0;
+      return m[0].length - m[1].length;
+    }
+
+    while (s && guard++ < 128) {
       var startRes = matchStart(s, ctx);
-      if (startRes && !startRes.blocked) {
-        applyFragment(startRes, ctx.state);
-        s = trimStartSeparators(s.slice(startRes.len));
+      if (startRes) {
+        var sp = peelStart(s, startRes.len);
+        if (startRes.blocked) {
+          prefixKept += sp.piece;
+          s = sp.rest;
+        } else {
+          applyFragment(startRes, ctx.state);
+          s = sp.rest;
+        }
+        continue;
+      }
+      var bareStart = bareHashAtStart(s);
+      if (bareStart) {
+        var bs = peelStart(s, bareStart);
+        prefixKept += bs.piece;
+        s = bs.rest;
         continue;
       }
 
       var endRes = matchEnd(s, ctx);
-      if (endRes && !endRes.blocked) {
-        applyFragment(endRes, ctx.state);
-        s = trimEndSeparators(s.slice(0, s.length - endRes.len));
+      if (endRes) {
+        var ep = peelEnd(s, endRes.len);
+        if (endRes.blocked) {
+          suffixKept = ep.piece + suffixKept;
+          s = ep.rest;
+        } else {
+          applyFragment(endRes, ctx.state);
+          s = ep.rest;
+        }
+        continue;
+      }
+      var bareEnd = bareHashAtEnd(s);
+      if (bareEnd) {
+        var be = peelEnd(s, bareEnd);
+        suffixKept = be.piece + suffixKept;
+        s = be.rest;
         continue;
       }
 
       break;
     }
 
-    var title = s.replace(/\s+/g, ' ').trim();
-    if (!title) return emptyResult(raw);
+    if (!s.replace(/\s+/g, ' ').trim()) return emptyResult(raw);
 
     var state = ctx.state;
+    // 相对提醒必须有截止日期；没有截止时放弃该提醒并把原文还给标题。
+    if (state.remind && state.remind.type === 'offset' && !state.dueDateExplicit && !state.dueTime) {
+      var keptRem = state.remind.raw || '';
+      if (state.remind.side === 'start') prefixKept += keptRem + ' ';
+      else suffixKept = ' ' + keptRem + suffixKept;
+      state.remind = null;
+    }
+
+    var title = (prefixKept + s + suffixKept).replace(/\s+/g, ' ').trim();
+    if (!title) return emptyResult(raw);
 
     // ---- 计算截止日期/时间 ----
     var dueDateObj = null;

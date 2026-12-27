@@ -1336,6 +1336,7 @@ button.sec-head:hover { background: var(--hover); }
   margin-bottom: 6px;
   font: 600 var(--fs-17)/var(--lh-snug) var(--font-display);
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 .empty-desc, .empty p {
   max-width: 42ch;
@@ -3467,3 +3468,84 @@ html[data-mode="dark"] { color-scheme: dark; }
   .mini-page.is-detail, .mini-page:nth-child(2) { transition: none !important; }
   .cmd-palette { transform: translateX(-50%) !important; }
 }
+
+/* ============================ v1.5 补充（最小增量） ============================ */
+.cmd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: var(--scrim);
+  animation: fade-in var(--dur-3) var(--ease-out) both;
+}
+.detail-save {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: opacity var(--dur-3) var(--ease-out);
+}
+.detail-save.is-faded { opacity: 0; }
+.detail-save.is-failed { color: var(--danger); }
+.detail-save .link-btn, .detail-save .detail-save-btn {
+  min-height: 24px;
+  padding: 0 4px;
+  color: var(--danger);
+  font-size: 12px;
+}
+.main-inner > .bulk-bar { flex: none; margin: 4px 0 8px; }
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+  max-width: 100%;
+}
+.empty-actions .empty-action {
+  margin-top: 0;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini-task.selected, .mini-task.is-selected {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.mini-add .mini-add-due.on, .mini-add .mini-add-due.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.st-shortcut-row { align-items: center; gap: 8px; }
+.st-shortcut-row .inp { flex: 1; min-width: 160px; }
+.backup-list .backup-row { cursor: default; }
+.backup-list .backup-row .backup-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backup-list .backup-row .btn { height: 26px; min-height: 26px; padding: 0 10px; font-size: 12px; }
+.backup-list .backup-empty { color: var(--ink-3); }
+.cmd-item .cmd-kind {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.cmd-item mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+.search-filters mark {
+  background: none;
+  color: inherit;
+  font-weight: 600;
+}
+
+.cmd-item .cmd-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

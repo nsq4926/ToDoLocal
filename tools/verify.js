@@ -328,15 +328,39 @@ async function run() {
     document.getElementById('btnMore').click();
     await wait(160);
     const menu = document.getElementById('popMenu');
-    const text = menu.textContent;
-    const cmds = Array.from(menu.querySelectorAll('[data-cmd]')).map((x) => x.dataset.cmd);
-    const ok = !menu.classList.contains('hidden')
-      && text.includes('排序方式') && text.includes('导出到 Excel')
-      && cmds.filter((c) => c === 'sort').length === 5
-      && cmds.includes('toggle-completed') && cmds.includes('clear-completed') && cmds.includes('export-excel')
-      && !text.includes('更改主题') && !text.includes('切换到小面板') && !text.includes('设置与数据');
+    const items = () => Array.from(menu.querySelectorAll('.pm-item'));
+    const labels = items().map((x) => x.textContent.replace(/\\s+/g, ' ').trim());
+    const cmds = items().map((x) => x.dataset.cmd);
+    const expectedCmds = ['more-sort-sub', 'more-group-sub', 'toggle-completed', 'clear-completed', 'more-export-sub'];
+    const topText = labels.join('|');
+    const topOk = !menu.classList.contains('hidden')
+      && JSON.stringify(cmds) === JSON.stringify(expectedCmds)
+      && labels.length === 5
+      && topText.includes('排序方式') && topText.includes('分组')
+      && topText.includes('已完成') && topText.includes('清除已完成任务') && topText.includes('导出')
+      && !topText.includes('更改主题') && !topText.includes('切换到小面板') && !topText.includes('设置与数据');
+    menu.querySelector('[data-cmd="more-sort-sub"]').click();
+    await wait(100);
+    const sortText = menu.textContent;
+    const sortOpts = Array.from(menu.querySelectorAll('[data-cmd="sort"]')).map((x) => x.textContent.replace(/\\s+/g, ' ').trim());
+    const sortOk = sortText.includes('返回') && sortOpts.length >= 4
+      && sortOpts.some((x) => x.includes('截止日期')) && sortOpts.some((x) => x.includes('按字母顺序'));
+    menu.querySelector('[data-cmd="more-main"]').click();
+    await wait(100);
+    menu.querySelector('[data-cmd="more-group-sub"]').click();
+    await wait(100);
+    const groupVals = Array.from(menu.querySelectorAll('[data-cmd="group-mode"]')).map((x) => x.dataset.value);
+    const groupOk = JSON.stringify(groupVals) === JSON.stringify(['auto', 'on', 'off']);
+    menu.querySelector('[data-cmd="more-main"]').click();
+    await wait(100);
+    menu.querySelector('[data-cmd="more-export-sub"]').click();
+    await wait(100);
+    const exportCmds = Array.from(menu.querySelectorAll('.pm-item[data-cmd]')).map((x) => x.dataset.cmd);
+    const exportText = menu.textContent;
+    const exportOk = exportCmds.includes('export-excel') && exportCmds.includes('export')
+      && exportText.includes('导出到 Excel') && exportText.includes('导出 JSON');
     closeMenu();
-    return { ok, cmds: Array.from(new Set(cmds)) };`);
+    return { ok: topOk && sortOk && groupOk && exportOk, topOk, sortOk, groupOk, exportOk, cmds, sortOpts, groupVals, exportCmds };`);
 
   await step(wc, '更多菜单：导出到 Excel 数据列', `
     /* 准备导出校验任务：截至时间 21:15、提醒、已完成列、工作区文件链接 */
@@ -373,8 +397,12 @@ async function run() {
   await step(wc, '导出 Excel 写入磁盘', `
     document.getElementById('btnMore').click();
     await wait(140);
+    const sub = document.querySelector('#popMenu [data-cmd="more-export-sub"]');
+    if (!sub) return { ok: false, error: '更多菜单缺少导出子菜单' };
+    sub.click();
+    await wait(100);
     const item = document.querySelector('#popMenu [data-cmd="export-excel"]');
-    if (!item) return { ok: false, error: '更多菜单缺少导出项' };
+    if (!item) return { ok: false, error: '更多菜单导出子菜单缺少 Excel 项' };
     item.click();
     await wait(700);
     const toast = document.getElementById('toastText').textContent;
@@ -405,36 +433,71 @@ async function run() {
     item.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 20, clientY: r.top + 10 }));
     await wait(120);
     const menu = document.getElementById('popMenu');
-    const cmds = Array.from(menu.querySelectorAll('[data-cmd]')).map((x) => x.dataset.cmd);
-    const labels = Array.from(menu.querySelectorAll('.pm-item')).map((x) => x.textContent.trim());
-    const expected = ['task-important', 'task-complete', 'task-due-today', 'task-due-tomorrow', 'task-new-list', 'task-move-sub', 'task-copy-sub', 'task-delete'];
+    const items = Array.from(menu.querySelectorAll('.pm-item'));
+    const cmds = items.map((x) => x.dataset.cmd);
+    const labels = items.map((x) => x.textContent.replace(/\\s+/g, ' ').trim());
+    const expected = ['task-important', 'task-complete', 'task-due-sub', 'task-organize-sub', 'task-delete'];
+    const text = labels.join('|');
     const ok = !menu.classList.contains('hidden')
       && JSON.stringify(cmds) === JSON.stringify(expected)
-      && labels.length === 8
-      && labels.some((x) => x.includes('重要')) && labels.some((x) => x.includes('标记为'))
-      && labels.some((x) => x.includes('今天到期')) && labels.some((x) => x.includes('明天到期'))
-      && labels.some((x) => x.includes('根据此任务创建新列表'))
-      && labels.some((x) => x.includes('将任务移动到')) && labels.some((x) => x.includes('将任务复制到'))
-      && labels.some((x) => x.includes('删除任务')) && !labels.some((x) => x.includes('重命名'));
+      && labels.length === 5
+      && text.includes('重要') && text.includes('完成')
+      && text.includes('截止日期') && text.includes('整理')
+      && text.includes('删除任务') && !text.includes('重命名');
     return { ok, cmds, labels };`);
   await shot(wc, '07-context-menu.png');
 
   await step(wc, '右键移动子菜单与返回', `
-    document.querySelector('#popMenu [data-cmd="task-move-sub"]').click();
-    await wait(160);
-    const sub = document.getElementById('popMenu').textContent;
+    const menu = document.getElementById('popMenu');
+    if (menu.classList.contains('hidden')) {
+      const card = document.querySelector('#taskList .task-item');
+      if (!card) return { ok: false, error: '缺少任务卡片' };
+      const r = card.getBoundingClientRect();
+      card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 20, clientY: r.top + 10 }));
+      await wait(100);
+    }
+    const org = document.querySelector('#popMenu [data-cmd="task-organize-sub"]');
+    if (!org) return { ok: false, error: '右键菜单缺少整理子菜单' };
+    org.click();
+    await wait(100);
+    const orgText = menu.textContent;
+    const orgOk = orgText.includes('整理') && orgText.includes('重命名')
+      && orgText.includes('根据此任务创建新列表')
+      && orgText.includes('将任务移动到') && orgText.includes('将任务复制到');
+    const move = document.querySelector('#popMenu [data-cmd="task-move-sub"]');
+    if (!move) return { ok: false, error: '整理子菜单缺少移动项', orgOk, orgText };
+    move.click();
+    await wait(120);
+    const sub = menu.textContent;
     const hasLists = state.lists.every((l) => sub.includes(l.name));
+    const moveItems = menu.querySelectorAll('[data-cmd="task-move"]').length;
+    const subOk = sub.includes('将任务移动到') && hasLists && moveItems === state.lists.length;
     document.querySelector('#popMenu [data-cmd="task-sub-back"]').click();
-    await wait(160);
-    const back = document.getElementById('popMenu').textContent;
-    return { ok: hasLists && sub.includes('将任务移动到') && back.includes('删除任务'), hasLists };`);
+    await wait(120);
+    const backOrg = menu.textContent;
+    document.querySelector('#popMenu [data-cmd="task-sub-back"]').click();
+    await wait(120);
+    const back = menu.textContent;
+    return {
+      ok: orgOk && subOk && backOrg.includes('将任务移动到') && back.includes('删除任务') && !back.includes('将任务移动到'),
+      orgOk, subOk, hasLists, moveItems, backToOrganize: backOrg.includes('将任务移动到'), backMain: back.includes('删除任务')
+    };`);
 
   await step(wc, '右键设置到期与据此建列表', `
+    closeMenu();
     const first = document.querySelector('#taskList .task-item');
+    if (!first) return { ok: false, error: '缺少任务卡片' };
     const id = first.dataset.id;
     let r = first.getBoundingClientRect();
     first.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 20, clientY: r.top + 10 }));
     await wait(100);
+    const dueSub = document.querySelector('#popMenu [data-cmd="task-due-sub"]');
+    if (!dueSub) return { ok: false, error: '右键菜单缺少截止日期子菜单' };
+    dueSub.click();
+    await wait(100);
+    const dueCmds = Array.from(document.querySelectorAll('#popMenu [data-cmd]')).map((x) => x.dataset.cmd);
+    const dueOptionsOk = ['task-due-today', 'task-due-tomorrow', 'task-due-weekend', 'task-due-nextweek', 'task-due-pick']
+      .every((c) => dueCmds.includes(c));
     document.querySelector('#popMenu [data-cmd="task-due-today"]').click();
     await wait(140);
     const dueOk = getTask(id).dueDate === today();
@@ -443,12 +506,17 @@ async function run() {
     r = again.getBoundingClientRect();
     again.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 20, clientY: r.top + 10 }));
     await wait(100);
+    document.querySelector('#popMenu [data-cmd="task-organize-sub"]').click();
+    await wait(100);
     document.querySelector('#popMenu [data-cmd="task-new-list"]').click();
     await wait(160);
     const t = getTask(id);
+    const newList = t && getList(t.listId);
     return {
-      ok: dueOk && state.lists.length === beforeLists + 1 && !!t && t.listId !== 'inbox' && view === 'list:' + t.listId,
-      due: t && t.dueDate, lists: state.lists.length, listId: t && t.listId
+      ok: dueOptionsOk && dueOk && state.lists.length === beforeLists + 1 && !!newList
+        && t.listId !== 'inbox' && view === 'list:' + t.listId,
+      dueOk, dueOptionsOk, dueCmds, lists: state.lists.length, due: t && t.dueDate, listId: t && t.listId,
+      newList: newList && newList.name
     };`);
 
   await step(wc, '卡片内步骤展开与圆圈完成', `
@@ -782,11 +850,11 @@ async function run() {
     document.querySelector('#addOptions [data-act="ao-quick"][data-value="today"]').click();
     await wait(60);
     const inp = document.getElementById('addInput');
-    inp.value = '今天截止自动提醒';
+    inp.value = '自动提醒生成校验';
     inp.dispatchEvent(new Event('input', { bubbles: true }));
     inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await wait(120);
-    const t = state.tasks.find((x) => x.title === '今天截止自动提醒');
+    const t = state.tasks.find((x) => x.title === '自动提醒生成校验');
     const remMs = t && t.remindAt ? new Date(t.remindAt).getTime() : null;
     return {
       ok: !!t && t.dueDate === today() && (t.remindAt === null || (Number.isFinite(remMs) && remMs > Date.now())),
@@ -1215,31 +1283,45 @@ async function run() {
     };`);
 
   await step(wc, 'v1.4 交互·确认框 Enter 确认 Esc 取消且焦点在按钮', `
-    const t = mkTask('待确认删除', { dueDate: shiftDate(1) });
-    __V.reset({ tasks: [t], view: 'list:inbox' });
-    await wait(80);
-    const item = document.querySelector('.task-item[data-id="' + t.id + '"]');
-    const r = item.getBoundingClientRect();
-    item.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 20, clientY: r.top + 10 }));
+    const lid = 'l_delcheck';
+    const t = mkTask('待确认列表任务', { listId: lid, dueDate: shiftDate(1) });
+    const lists = [
+      { id: 'inbox', name: '任务', color: '#2563c9', builtin: true },
+      { id: lid, name: '待删列表', color: '#6a4fc0', builtin: false },
+    ];
+    __V.reset({ tasks: [t], lists, view: 'list:' + lid });
     await wait(100);
-    document.querySelector('#popMenu [data-cmd="task-delete"]').click();
-    await wait(100);
+    const openDeleteList = async () => {
+      const li = document.querySelector('#listsNav .list-item[data-list="' + lid + '"]');
+      if (!li) return false;
+      const r = li.getBoundingClientRect();
+      li.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 20, clientY: r.top + 10 }));
+      await wait(100);
+      const del = document.querySelector('#popMenu [data-cmd="delete-list"]');
+      if (!del) return false;
+      del.click();
+      await wait(120);
+      return true;
+    };
+    const opened1 = await openDeleteList();
     const focus1 = document.activeElement && document.activeElement.id;
-    const modalOpen = !document.getElementById('modalMask').classList.contains('hidden');
+    const modalOpen = !document.getElementById('modalMask').classList.contains('hidden')
+      && document.getElementById('modalTitle').textContent === '删除列表';
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    await wait(80);
-    const escapedOk = document.getElementById('modalMask').classList.contains('hidden') && !!getTask(t.id);
-    const item2 = document.querySelector('.task-item[data-id="' + t.id + '"]');
-    const r2 = item2.getBoundingClientRect();
-    item2.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r2.left + 20, clientY: r2.top + 10 }));
     await wait(100);
-    document.querySelector('#popMenu [data-cmd="task-delete"]').click();
-    await wait(100);
+    const escapedOk = document.getElementById('modalMask').classList.contains('hidden')
+      && !!getList(lid) && !!getTask(t.id);
+    const opened2 = await openDeleteList();
     const focus2 = document.activeElement && document.activeElement.id;
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await wait(100);
-    const enteredOk = document.getElementById('modalMask').classList.contains('hidden') && !getTask(t.id);
-    return { ok: modalOpen && focus1 === 'modalOk' && escapedOk && focus2 === 'modalOk' && enteredOk, focus1, focus2, escapedOk, enteredOk };`);
+    await wait(140);
+    const enteredOk = document.getElementById('modalMask').classList.contains('hidden')
+      && !getList(lid) && !getTask(t.id);
+    return {
+      ok: opened1 && opened2 && modalOpen && focus1 === 'modalOk' && escapedOk
+        && focus2 === 'modalOk' && enteredOk,
+      focus1, focus2, modalOpen, escapedOk, enteredOk
+    };`);
 
   await step(wc, 'v1.4 交互·拖拽中断与空白松手后界面顺序等于数据顺序', `
     const tasks = [
@@ -1566,6 +1648,14 @@ async function run() {
     }
     await wait(160);
     return { ok, renderMs: Math.round(renderMs * 10) / 10, counts };`);
+
+  /* ---------- 8. v1.5 验收用例 ---------- */
+  try {
+    const runV15 = require('./verify-v15');
+    await runV15({ wc, step, check, evalPage, wait, fs, path, dataDir, dataFile, outDir });
+  } catch (err) {
+    check('v1.5 验证脚本异常', false, String((err && err.stack) || err));
+  }
 
   await wait(400);
   check('页面运行无报错', consoleErrors.length === 0, consoleErrors.slice(0, 5));
