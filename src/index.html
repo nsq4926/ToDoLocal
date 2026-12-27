@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="blue">
+<html lang="zh-CN" data-theme="paper" data-accent="blue" data-mode="light" data-font="md">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
   <title>To Do · 本地版</title>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="styles.css">
@@ -42,6 +43,7 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 6.2A9.8 9.8 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-2.4 3.1M6 8a16 16 0 0 0-3.5 4S6 18 12 18c1 0 2-.2 2.8-.5"/></symbol>
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 5h11l-2 3.5L16 12H5"/></symbol>
   <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.2" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
@@ -54,55 +56,56 @@
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
   <symbol id="i-mini" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6v2l-1 1v4l3 3v2H7v-2l3-3V6L9 5z"/><path d="M12 15v6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.5l9 15.5H3z"/><path d="M12 10v4.5M12 17.3v.2"/></symbol>
 </svg>
 
 <div class="app-shell" id="appShell">
   <header class="titlebar">
     <div class="titlebar-side">
-      <button class="tb-btn" id="btnSidebar" title="折叠侧边栏"><svg class="ic ic-16"><use href="#i-menu"/></svg></button>
+      <button type="button" class="tb-btn" id="btnSidebar" title="折叠侧边栏" aria-label="折叠侧边栏" aria-expanded="true" aria-controls="sidebar"><svg class="ic ic-16" aria-hidden="true"><use href="#i-menu"/></svg></button>
     </div>
     <div class="titlebar-main">
       <div class="tb-caption">To Do</div>
       <div class="tb-actions">
-        <button class="tb-btn" id="btnPin" title="窗口置顶"><svg class="ic ic-14"><use href="#i-pin"/></svg></button>
-        <button class="tb-btn" id="btnSettings" title="设置与数据"><svg class="ic ic-16"><use href="#i-settings"/></svg></button>
-        <button class="tb-btn" id="btnMini" title="切换到小面板"><svg class="ic ic-14"><use href="#i-mini"/></svg></button>
-        <button class="tb-btn" id="btnMin" title="最小化"><svg class="ic ic-12"><use href="#i-min"/></svg></button>
-        <button class="tb-btn" id="btnMax" title="最大化"><svg class="ic ic-12" id="maxIcon"><use href="#i-max"/></svg></button>
-        <button class="tb-btn tb-close" id="btnClose" title="关闭"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
+        <button type="button" class="tb-btn" id="btnPin" title="窗口置顶" aria-label="窗口置顶" aria-pressed="false"><svg class="ic ic-14" aria-hidden="true"><use href="#i-pin"/></svg></button>
+        <button type="button" class="tb-btn" id="btnSettings" title="设置与数据" aria-label="设置与数据"><svg class="ic ic-16" aria-hidden="true"><use href="#i-settings"/></svg></button>
+        <button type="button" class="tb-btn" id="btnMini" title="切换到小面板" aria-label="切换到小面板"><svg class="ic ic-14" aria-hidden="true"><use href="#i-mini"/></svg></button>
+        <button type="button" class="tb-btn" id="btnMin" title="最小化" aria-label="最小化"><svg class="ic ic-12" aria-hidden="true"><use href="#i-min"/></svg></button>
+        <button type="button" class="tb-btn" id="btnMax" title="最大化" aria-label="最大化"><svg class="ic ic-12" id="maxIcon" aria-hidden="true"><use href="#i-max"/></svg></button>
+        <button type="button" class="tb-btn tb-close" id="btnClose" title="关闭" aria-label="关闭"><svg class="ic ic-12" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
     </div>
   </header>
 
   <div class="workspace">
-    <aside class="sidebar" id="sidebar">
+    <aside class="sidebar" id="sidebar" aria-label="侧边栏">
       <div class="search-wrap">
-        <svg class="ic ic-16 search-icon"><use href="#i-search"/></svg>
-        <input id="searchInput" type="text" placeholder="搜索" autocomplete="off" spellcheck="false">
-        <button class="search-clear hidden" id="searchClear" title="清除搜索"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
+        <svg class="ic ic-16 search-icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="searchInput" type="text" placeholder="搜索" aria-label="搜索任务" autocomplete="off" spellcheck="false">
+        <button type="button" class="search-clear hidden" id="searchClear" title="清除搜索" aria-label="清除搜索"><svg class="ic ic-12" aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
 
-      <nav class="nav" id="smartNav"></nav>
+      <nav class="nav" id="smartNav" aria-label="智能视图"></nav>
       <div class="nav-divider"></div>
 
       <div class="lists-head">
         <span>列表</span>
-        <button class="icon-btn" id="btnNewList" title="新建列表"><svg class="ic ic-18"><use href="#i-plus"/></svg></button>
+        <button type="button" class="icon-btn" id="btnNewList" title="新建列表" aria-label="新建列表"><svg class="ic ic-18" aria-hidden="true"><use href="#i-plus"/></svg></button>
       </div>
-      <div class="lists" id="listsNav"></div>
+      <div class="lists" id="listsNav" aria-label="自定义列表"></div>
 
       <div class="sidebar-foot">
-        <button class="new-list-btn" id="btnNewListFoot"><svg class="ic ic-16"><use href="#i-plus"/></svg> 新建列表</button>
+        <button type="button" class="new-list-btn" id="btnNewListFoot"><svg class="ic ic-16" aria-hidden="true"><use href="#i-plus"/></svg> 新建列表</button>
       </div>
 
       <div class="new-list-editor hidden" id="newListEditor">
         <div class="nle-title">新建列表</div>
-        <input id="newListName" type="text" placeholder="列表名称" maxlength="40">
-        <div class="nle-colors" id="nleColors"></div>
+        <input id="newListName" type="text" placeholder="列表名称" aria-label="列表名称" maxlength="40">
+        <div class="nle-colors" id="nleColors" role="group" aria-label="列表颜色"></div>
         <div class="nle-actions">
-          <button class="btn danger hidden" id="nleDelete" style="margin-right:auto">删除列表</button>
-          <button class="btn ghost" id="nleCancel">取消</button>
-          <button class="btn primary" id="nleCreate">创建列表</button>
+          <button type="button" class="btn danger hidden" id="nleDelete" style="margin-right:auto">删除列表</button>
+          <button type="button" class="btn ghost" id="nleCancel">取消</button>
+          <button type="button" class="btn primary" id="nleCreate">创建列表</button>
         </div>
       </div>
     </aside>
@@ -111,37 +114,37 @@
       <div class="main-inner">
         <div class="page-head">
           <div class="page-head-left">
-            <div class="page-icon" id="pageIcon"><svg class="ic ic-26"><use href="#i-sun"/></svg></div>
+            <div class="page-icon" id="pageIcon" aria-hidden="true"><svg class="ic ic-26"><use href="#i-clock"/></svg></div>
             <div class="page-titles">
-              <h1 id="pageTitle">我的一天</h1>
+              <h1 id="pageTitle">即将到期</h1>
               <div class="page-date" id="pageDate"></div>
             </div>
           </div>
           <div class="page-tools">
-            <button class="tool-btn" id="btnSuggest" title="建议"><svg class="ic ic-20"><use href="#i-bulb"/></svg></button>
-            <button class="tool-btn" id="btnMore" title="更多选项"><svg class="ic ic-20"><use href="#i-dots"/></svg></button>
+            <button type="button" class="tool-btn" id="btnMore" title="更多选项" aria-label="更多选项" aria-haspopup="menu"><svg class="ic ic-20" aria-hidden="true"><use href="#i-dots"/></svg></button>
           </div>
         </div>
-
-        <div class="suggest-panel hidden" id="suggestPanel"></div>
 
         <div class="add-box" id="addBox">
-          <button class="add-plus" id="addPlus" title="添加任务"><svg class="ic ic-18"><use href="#i-plus"/></svg></button>
-          <input id="addInput" type="text" placeholder="添加任务" autocomplete="off" spellcheck="false" maxlength="300">
+          <button type="button" class="add-plus" id="addPlus" title="添加任务" aria-label="添加任务"><svg class="ic ic-18" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          <input id="addInput" type="text" placeholder="添加任务" aria-label="添加任务" autocomplete="off" spellcheck="false" maxlength="300">
           <div class="add-tools">
-            <button class="add-tool" data-act="add-tool" data-add="due" title="添加截止日期"><svg class="ic ic-18"><use href="#i-calendar"/></svg></button>
-            <button class="add-tool" data-act="add-tool" data-add="remind" title="提醒我"><svg class="ic ic-18"><use href="#i-bell"/></svg></button>
-            <button class="add-tool" data-act="add-tool" data-add="repeat" title="重复"><svg class="ic ic-18"><use href="#i-repeat"/></svg></button>
+            <button type="button" class="add-tool" data-act="add-tool" data-add="due" title="添加截止日期" aria-label="添加截止日期"><svg class="ic ic-18" aria-hidden="true"><use href="#i-calendar"/></svg></button>
+            <button type="button" class="add-tool" data-act="add-tool" data-add="remind" title="提醒我" aria-label="提醒我"><svg class="ic ic-18" aria-hidden="true"><use href="#i-bell"/></svg></button>
+            <button type="button" class="add-tool" data-act="add-tool" data-add="repeat" title="重复" aria-label="重复"><svg class="ic ic-18" aria-hidden="true"><use href="#i-repeat"/></svg></button>
           </div>
-          <button class="add-submit hidden" id="addSubmit">添加</button>
+          <button type="button" class="add-submit hidden" id="addSubmit">添加</button>
           <div class="add-options hidden" id="addOptions"></div>
         </div>
+        <div class="add-preview hidden" id="addPreview" aria-live="polite"></div>
+
+        <div class="save-banner hidden" id="saveBanner" role="alert" data-act="save-retry"></div>
 
         <div class="task-scroll" id="taskScroll">
           <div class="task-list" id="taskList"></div>
           <section class="completed-section hidden" id="completedSection">
-            <button class="completed-head" id="btnCompletedToggle">
-              <svg class="ic ic-16" id="completedChevron"><use href="#i-right"/></svg>
+            <button type="button" class="completed-head" id="btnCompletedToggle" aria-expanded="false">
+              <svg class="ic ic-16" id="completedChevron" aria-hidden="true"><use href="#i-right"/></svg>
               <span>已完成</span><span class="completed-count" id="completedCount"></span>
             </button>
             <div class="task-list" id="completedList"></div>
@@ -153,7 +156,7 @@
       </div>
     </main>
 
-    <aside class="detail" id="detail">
+    <aside class="detail" id="detail" aria-label="任务详情">
       <div class="detail-inner" id="detailInner"></div>
     </aside>
   </div>
@@ -162,27 +165,27 @@
 <!-- 迷你小面板：清单与详情平推切换 -->
 <div class="mini-view hidden" id="miniView">
   <header class="mini-titlebar">
-    <button class="mini-tb mini-back hidden" id="miniBack" title="返回任务清单"><svg class="ic ic-16"><use href="#i-back"/></svg></button>
+    <button type="button" class="mini-tb mini-back hidden" id="miniBack" title="返回任务清单" aria-label="返回任务清单"><svg class="ic ic-16" aria-hidden="true"><use href="#i-back"/></svg></button>
     <div class="mini-caption" id="miniCaption">To Do · 本地版</div>
     <div class="mini-actions">
-      <button class="mini-tb" id="miniPin" title="窗口置顶"><svg class="ic ic-14"><use href="#i-pin"/></svg></button>
-      <button class="mini-tb" id="miniViewMenu" title="切换视图"><svg class="ic ic-14"><use href="#i-menu"/></svg></button>
-      <button class="mini-tb" id="miniToLarge" title="切换到大面板"><svg class="ic ic-14"><use href="#i-panel"/></svg></button>
-      <button class="mini-tb" id="miniMin" title="最小化"><svg class="ic ic-12"><use href="#i-min"/></svg></button>
-      <button class="mini-tb mini-close" id="miniClose" title="关闭（常驻托盘）"><svg class="ic ic-12"><use href="#i-close"/></svg></button>
+      <button type="button" class="mini-tb" id="miniPin" title="窗口置顶" aria-label="窗口置顶" aria-pressed="false"><svg class="ic ic-14" aria-hidden="true"><use href="#i-pin"/></svg></button>
+      <button type="button" class="mini-tb" id="miniViewMenu" title="切换视图" aria-label="切换视图" aria-haspopup="menu"><svg class="ic ic-14" aria-hidden="true"><use href="#i-menu"/></svg></button>
+      <button type="button" class="mini-tb" id="miniToLarge" title="切换到大面板" aria-label="切换到大面板"><svg class="ic ic-14" aria-hidden="true"><use href="#i-panel"/></svg></button>
+      <button type="button" class="mini-tb" id="miniMin" title="最小化" aria-label="最小化"><svg class="ic ic-12" aria-hidden="true"><use href="#i-min"/></svg></button>
+      <button type="button" class="mini-tb mini-close" id="miniClose" title="关闭（常驻托盘）" aria-label="关闭"><svg class="ic ic-12" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
   </header>
   <div class="mini-pages" id="miniPages">
     <div class="mini-page" id="miniListPage">
       <div class="mini-head">
-        <div class="mini-head-title" id="miniListTitle">我的一天</div>
+        <div class="mini-head-title" id="miniListTitle">即将到期</div>
         <div class="mini-head-sub" id="miniListSub"></div>
       </div>
       <div class="mini-add">
-        <svg class="ic ic-16"><use href="#i-plus"/></svg>
-        <input id="miniAddInput" type="text" placeholder="添加任务" autocomplete="off" spellcheck="false" maxlength="300">
-        <button id="miniAddDue" class="mini-add-due" title="设置截止日期"><svg class="ic ic-14"><use href="#i-calendar"/></svg></button>
-        <button id="miniAddBtn" title="添加任务">添加</button>
+        <svg class="ic ic-16" aria-hidden="true"><use href="#i-plus"/></svg>
+        <input id="miniAddInput" type="text" placeholder="添加任务" aria-label="添加任务" autocomplete="off" spellcheck="false" maxlength="300">
+        <button type="button" id="miniAddDue" class="mini-add-due" title="设置截止日期" aria-label="设置截止日期"><svg class="ic ic-14" aria-hidden="true"><use href="#i-calendar"/></svg></button>
+        <button type="button" id="miniAddBtn" title="添加任务">添加</button>
       </div>
       <div class="mini-list" id="miniList"></div>
       <div class="mini-foot" id="miniFoot"></div>
@@ -194,28 +197,33 @@
 </div>
 
 <div class="pop-menu hidden" id="popMenu"></div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <span class="toast-text" id="toastText"></span>
+  <button type="button" class="toast-action link-btn hidden" id="toastAction" data-act="toast-action"></button>
+  <button type="button" class="toast-close" id="toastClose" data-act="toast-close" aria-label="关闭提示" title="关闭提示"><svg class="ic ic-12" aria-hidden="true"><use href="#i-close"/></svg></button>
+</div>
 <div class="modal-mask hidden" id="modalMask">
-  <div class="modal">
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-title" id="modalTitle">确认</div>
     <div class="modal-body" id="modalBody"></div>
     <div class="modal-actions">
-      <button class="btn ghost" id="modalCancel">取消</button>
-      <button class="btn danger" id="modalOk">确定</button>
+      <button type="button" class="btn ghost" id="modalCancel" data-act="modal-cancel">取消</button>
+      <button type="button" class="btn danger" id="modalOk" data-act="modal-ok">确定</button>
     </div>
   </div>
 </div>
 
 <div class="settings-mask hidden" id="settingsMask">
-  <div class="settings-dialog">
+  <div class="settings-dialog" role="dialog" aria-modal="true" aria-label="设置">
     <div class="settings-head">
       <span>设置</span>
-      <button class="icon-btn" data-act="settings-close" title="关闭"><svg class="ic ic-16"><use href="#i-close"/></svg></button>
+      <button type="button" class="icon-btn" data-act="settings-close" title="关闭" aria-label="关闭设置"><svg class="ic ic-16" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <div class="settings-body" id="settingsBody"></div>
   </div>
 </div>
 
+<script src="schedule.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

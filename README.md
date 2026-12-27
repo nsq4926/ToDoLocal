@@ -2,11 +2,69 @@
 
 > 类 Microsoft To Do 的**纯本地离线**任务清单桌面应用。无需账号、无需联网，数据只保存在你自己的电脑上。
 
-基于 Electron 45 与原生 HTML / CSS / JavaScript 构建，零前端框架、零外部资源、零云端依赖。主进程通过 IPC 读写本地 JSON 文件，并在网络层拦截所有非本地 URL 请求。
+基于 Electron 45 与原生 HTML / CSS / JavaScript 构建，零前端框架、零外部资源、零云端依赖。当前界面采用方向 A「纸感清单」：主题色（暖纸 / 霜白 / 墨夜 / 黛夜）与强调色（墨蓝 / 松绿 / 绛红 / 赭橙 / 梅紫）相互独立，4×5 共 20 组配色全部通过对比度校验。主进程通过 IPC 读写本地 JSON 文件，并在网络层拦截所有非本地 URL 请求。
 
 ![主界面 · 即将到期](docs/screenshots/main-light.png)
 
 ## 更新日志
+
+### v1.4.0 · 2026-12-27
+
+本轮完成方向 A「纸感清单」UI 重写，并集中修复 v1.4 缺陷与增强。完整绿色包见 [Releases](https://github.com/nsq4926/ToDoLocal/releases)。
+
+**方向 A「纸感清单」界面重写**
+
+- **主题色与强调色分离**：主题色 4 套（暖纸 `paper` / 霜白 `frost` / 墨夜 `night` / 黛夜 `dusk`），强调色 5 套（墨蓝 `blue` / 松绿 `green` / 绛红 `red` / 赭橙 `orange` / 梅紫 `purple`），共 20 组可自由组合，默认 `paper + blue`；浅色与深色变体通过 `data-mode` 独立覆盖。旧版皮肤的 `theme` 字段会自动迁移映射（如 `blue → paper + blue`、`dark → night + blue`）。
+- **设计令牌重构**：`src/tokens.css` 收口纸面中性阶、墨色强调阶、字号三档（sm / md / lg）、4px 间距、圆角、动效与布局变量；界面按方向 A 规范重写任务卡片、输入、下拉、日历、菜单、弹窗、设置页与迷你面板。
+- **对比度校验**：`tools/check-contrast.js` 实算 4 主题色 × 5 强调色全部组合，680 项断言通过（正文 / 强调色 / 危险色对四种表面 ≥ 4.5，图形与控件 ≥ 3）。
+
+**界面、动效、无障碍与渲染优化**
+
+- **渲染优化**：搜索输入防抖并只重绘必要区域（搜索态不重建详情面板），500 条任务渲染与搜索保持流畅。
+- **分组视图**：即将到期 / 重要 / 已计划按「已逾期 / 今天 / 明天 / 7 天内 / 更晚 / 仅设提醒 / 无日期」分组展示，组头带数量与分隔线。
+- **方向 A 组件与动效**：统一按钮、下拉菜单、分段控件、开关、标签、卡片、设置弹窗与 Toast 的视觉与交互状态；补齐列表进入、详情滑入、小窗展开、迷你面板平推、已完成区展开等过渡，并遵循 `prefers-reduced-motion`。
+- **无障碍**：焦点环、`aria-*` 角色与名称、设置页标签/开关语义、确认框焦点落在按钮并在弹窗内循环，迷你面板与详情面板键盘可达。
+- **响应式与布局**：侧栏折叠、字号三档、窗口宽度 ≤900px 自动切换为迷你面板，大/小面板各自记忆窗口位置与尺寸。
+
+**提醒、重复与完成联动**
+
+- **提醒偏移模型**：有截止日期时提醒按「截止前 N 小时 / 天 / 周」偏移保存（`remindOffsetMin`），修改截止日期或时间自动跟随重算；无截止任务使用绝对提醒时间。
+- **提醒可取消**：行内编辑器、详情编辑器与添加栏均支持取消提醒；添加任务默认不自动生成提醒，可在设置中开启「添加截止日期时默认提醒」。
+- **不生成过去时间**：相对偏移落到过去时不写入并给出提示；无截止任务拒绝过去的绝对提醒时间；应用未运行期间到期的提醒合并为一条「错过的提醒」通知/弹窗列表，统一标记为已提醒并可逐项打开。
+- **后台不节流**：窗口隐藏到托盘后保持正常定时器节奏（`backgroundThrottling: false`），提醒轮询不再被后台节流拖慢。
+- **重复任务修复**：月末钳制且锚点不二次漂移（如 1 月 31 日 → 2 月月末）、保留原截止时间、逾期完成后下一期不早于今天、取消完成删除刚生成的下一期、复制任务与步骤拖出不继承重复规则、下一期提醒仅在未过去时保留、完成提示包含下一次日期。
+- **完成联动**：完成任务保留步骤进度、取消完成恢复原进度；单步骤任务勾选步骤不自动完成主任务；设置项「勾选全部步骤时自动完成任务」可选开启；已完成任务的步骤锁定不可勾选。
+
+**数据安全与备份**
+
+- **写盘失败可见可重试**：写入异常时顶部显示横幅（错误信息 +「立即重试」），并每 10 秒自动重试，不再静默丢数据。
+- **每日备份**：每天首次写盘前把旧数据保存为 `backups/data-YYYY-MM-DD.json`，自动保留最近 11 份，超出按日期清理最旧。
+- **损坏文件备份不覆盖**：`data.json` 为空、JSON 解析失败或结构不对时，先另存为 `backups/corrupt-时间戳.json`（重名自动避让，不覆盖历史备份）。
+- **导入净化与预览**：导入前展示将导入的任务 / 列表数量并二次确认（0 任务备份额外警告），导入前自动备份当前数据快照；导入内容经 `normalize()` 白名单净化，ID、日期、时间、标题长度与缺失列表归属均做校验与回落。
+- **运行期字段剔除**：`data.json` 与导出内容不写入 `__` 开头的运行期字段。
+- **严格 CSP**：页面启用 `default-src 'self'; connect-src 'none'` 等策略，禁止外部脚本与网络连接；主进程继续拦截所有非本地 URL。
+
+**交互与系统集成**
+
+- **Esc 逐层**：按一次只关闭最上层（内联编辑 → 菜单 → 添加小窗 → 列表编辑器 → 详情编辑 → 确认框 → 设置 → 详情 → 搜索 → 迷你详情）。
+- **确认框键盘**：Enter 确认、Esc 取消，焦点默认在按钮并在确认框内循环。
+- **拖拽回弹**：拖拽中断（Esc / 拖出窗口 / 在空白处松手）回弹并保证界面顺序与数据一致；不可排序视图拖到任务中部不会误并入。
+- **副信息清理**：不再显示「未设」、无步骤时不显示「步骤 0/0」、列表视图不重复显示列表名；即将到期副标题注明含逾期。
+- **窗口与托盘**：窗口位置 / 大小 / 最大化 / 关闭行为（隐藏到托盘或退出）与托盘首次提示写入 `window.json` 记忆；删除列表只关闭属于该列表的详情。
+- **托盘与通知**：托盘菜单任务项可直接勾选切换完成并重绘托盘；点击系统通知唤起窗口并打开对应任务或错过的提醒；托盘来源可切换、开机自启、全局快捷键聚焦添加框；系统主题接口返回 light / dark。
+
+**Excel 导出**
+
+- 新增「提醒时间」与「完成时间」两列；保留「完成情况」首列（已完成任务输出 N/N），工作区路径仍以可点击 `file:///` 超链接向右追加列。
+
+**打包优化**
+
+- `electronLanguages` 仅保留 `zh-CN` / `en-US`；新增 `tools/after-pack.js`（electron-builder `afterPack` 钩子）删除 `resources/default_app.asar` 并兜底裁剪多余 locale `.pak`。
+
+**验收**
+
+- `tools/verify.js` 重写并扩展为 **73 项**交互与落盘断言全部通过（配合 `tools/verify-page-helper.js` 与 `tools/verify-corrupt-child.js`）。
+- 独立测试：`tools/test-schedule.js` 58 项、`tools/test-quickparse.js` 102 项（解析器模块 `src/quickparse.js`，将在 v1.5 接入添加栏）、`tools/check-contrast.js` 680 项断言。
 
 ### v1.3.1 · 2026-12-06
 
@@ -128,9 +186,9 @@
 
 市面上的任务清单大多要求注册账号、数据上云。ToDoLocal 的目标是把熟悉的 Microsoft To Do 交互体验完整搬到桌面，同时把数据主权交还给用户：
 
-- **严格离线**：`session.webRequest` 拦截一切 `file:` / `data:` / `blob:` 之外的请求，Electron 自身的后台联网（更新探测、组件更新、DNS 预取）也被关闭。
-- **数据自主**：单一 `data.json`，原子写入（临时文件 + rename），支持一键导出 / 导入 JSON 备份，可随目录整体搬走。
-- **绿色便携**：数据文件固定在软件目录，不写入注册表、不污染系统目录。
+- **严格离线**：`session.webRequest` 拦截一切 `file:` / `data:` / `blob:` 之外的请求，Electron 自身的后台联网（更新探测、组件更新、DNS 预取）也被关闭；页面启用严格 CSP（`connect-src 'none'`）。
+- **数据自主**：单一 `data.json`，原子写入（临时文件 + rename），写盘失败可见可重试；每日自动备份（保留 11 份）、损坏文件另存备份、导入前预览与快照备份，支持一键导出 / 导入 JSON 备份，可随目录整体搬走。
+- **绿色便携**：数据文件固定在软件目录，不写入系统级目录；仅系统托盘常驻与任务栏身份会写入当前用户注册表 `HKCU`（详见「数据与安全」）。
 
 ## 功能
 
@@ -139,19 +197,20 @@
 | 智能列表 | 即将到期（可调阈值，替代原「我的一天」）、重要、已计划、今日完成（按完成日期归日、隔日刷新） |
 | 自定义列表 | 新建 / 重命名 / 删除 / 排序 / 主题色（默认列表也可删除，删空自动补回一个），任务可在列表间移动、复制 |
 | 任务 | 完成、星标、步骤、备注、截止日期、提醒、重复规则、拖拽排序、已完成折叠（大面板与迷你面板均可隐藏 / 显示） |
-| 组织 | 全局搜索、多种排序、右键菜单（含「今天 / 明天到期」「根据任务建列表」） |
-| 导出 | 更多菜单「导出到 Excel」：完成情况、星标、标题、步骤、添加日期、截止日期、重复状态、所属列表、备注，最后一列起是工作区路径（可点击超链接，多条向右追加列）；默认保存到「文档」 |
+| 组织 | 全局搜索（防抖）、多种排序、即将到期 / 重要 / 已计划分组视图、右键菜单（含「今天 / 明天到期」「根据任务建列表」） |
+| 导出 | 更多菜单「导出到 Excel」：完成情况、星标、标题、步骤、添加日期、截止日期、提醒时间、完成时间、重复状态、所属列表、备注，最后一列起是工作区路径（可点击超链接，多条向右追加列）；默认保存到「文档」 |
 | 详情面板 | 卡片内步骤展开、工作区常驻展开（目录 / 文件可多选、可拖入——整个详情面板都是放置区并带落点提示，点击条目用资源管理器或默认程序打开）；迷你面板同样可查看 / 添加 / 移除工作区 |
-| 外观 | 柔和立体（新拟态）视效、6 套主题（含深色）、侧栏折叠、迷你小面板（清单 ↔ 详情平推）、大 / 小面板各自记忆窗口位置与尺寸 |
-| Windows 集成 | 系统托盘常驻（关闭窗口 = 隐藏到托盘）、托盘菜单顶部展示重要任务（来源可切换、点击直达详情、定宽对齐）、开机自启、本地通知、无边框窗口、单实例锁（含锁误报兜底）、大 / 迷你面板标题栏「窗口置顶」按钮 |
+| 外观 | 方向 A「纸感清单」：4 套主题色（暖纸 / 霜白 / 墨夜 / 黛夜）+ 5 套强调色（墨蓝 / 松绿 / 绛红 / 赭橙 / 梅紫）独立组合，20 组均通过对比度校验（默认暖纸 + 墨蓝）；字号三档、侧栏折叠、迷你小面板（清单 ↔ 详情平推）、大 / 小面板各自记忆窗口位置与尺寸、窗口宽度 ≤900px 自动切换为迷你面板 |
+| 数据安全 | 写盘失败横幅可重试；每日自动备份保留 11 份；损坏文件另存备份不覆盖；导入预览、二次确认、净化与快照备份；严格 CSP、运行期字段剔除；严格离线 |
+| Windows 集成 | 系统托盘常驻（关闭窗口 = 隐藏到托盘或退出，可在设置中选择）、托盘菜单顶部展示重要任务（来源可切换、任务项可勾选完成、点击直达详情、定宽对齐）、系统通知点击直达任务、托盘图标常驻与任务栏身份写入当前用户 `HKCU` 注册表（不写系统级目录）、开机自启、无边框窗口、单实例锁（含锁误报兜底）、大 / 迷你面板标题栏「窗口置顶」按钮、全局快捷键聚焦添加框 |
 
 ### 截图
 
-| 深色主题 | 迷你小面板 |
+| 深色主题（墨夜 + 墨蓝） | 迷你小面板 |
 | --- | --- |
 | ![深色主题](docs/screenshots/main-dark.png) | ![迷你小面板](docs/screenshots/mini-panel.png) |
-
-任务右键菜单提供 12 项操作，详情见 [右键菜单截图](docs/screenshots/context-menu.png)。
+| 设置 · 外观（4 主题色 + 5 强调色） | 任务右键菜单（12 项操作） |
+| ![设置外观](docs/screenshots/settings-appearance.png) | ![任务右键菜单](docs/screenshots/context-menu.png) |
 
 ## 快速开始
 
@@ -177,6 +236,8 @@ npm run dist
 
 electron-builder 输出到 `release/`。绿色版目录结构为 `release/win-unpacked/`，应用图标取自 `build/icon.ico`；图标可用 `python build/gen_icon.py` 重新生成（纯 Python 标准库，无第三方依赖）。脚本会同时写出 `build/icon.ico` 与 `src/icon.ico`，两者始终一致，窗口、任务栏与托盘图标不会再出现不一致。
 
+打包配置已做裁剪：`build.electronLanguages` 仅保留 `zh-CN` 与 `en-US`，并通过 `afterPack: tools/after-pack.js` 在打包后删除 Electron 自带的 `resources/default_app.asar`，同时兜底清理 `locales/` 下除 `zh-CN.pak`、`en-US.pak` 之外的多余语言包。
+
 完全离线、electron-builder 卡在 winCodeSign 等工具下载时，可以只重打运行时代码，保留已带图标与版本信息的 exe：
 
 ```bash
@@ -194,7 +255,7 @@ node tools/pack-asar.js --app release/win-unpacked
 
 ### 自动化验收
 
-`tools/verify.js` 会启动真实 Electron 窗口，执行 34 项交互与落盘断言，并输出截图到 `verify-out/`：
+`tools/verify.js` 会启动真实 Electron 窗口，执行 **73 项**交互、落盘与 v1.4 回归断言（页面注入辅助在 `tools/verify-page-helper.js`，损坏文件子进程用例在 `tools/verify-corrupt-child.js`），并输出截图到 `verify-out/`：
 
 ```bash
 npx electron tools/verify.js
@@ -206,14 +267,23 @@ npx electron tools/verify.js
 env -u ELECTRON_RUN_AS_NODE npx electron tools/verify.js
 ```
 
+独立测试（零第三方依赖，可在 Node 下直接运行）：
+
+```bash
+node tools/test-schedule.js      # 58 项：提醒偏移 / 重复规则 / 截止与日期计算
+node tools/test-quickparse.js    # 102 项：快速添加解析器（src/quickparse.js，v1.5 接入添加栏）
+node tools/check-contrast.js     # 680 项断言：4 主题色 × 5 强调色对比度校验
+```
+
 ### 启动排查
 
 双击后没有窗口时，先看 `<软件目录>/ToDoLocal-Data/launch.log`：它在主进程第一行就开始写，记录每次启动的版本、`argv`、`runAsNode`、页面加载失败、渲染进程退出与未捕获异常。
 
 - **日志为空 = JS 根本没执行**：Chromium 在加载 app 之前就退出了。本机实测为 GPU / 渲染子进程创建被系统拒绝（日志中会出现 `子进程退出 type=GPU reason=launch-failed`）。用带 `--no-sandbox` 的入口启动即可：绿色版目录内的 `启动.bat`、`ToDoLocal 启动.lnk`，或桌面上的 `ToDoLocal` 快捷方式（参数已带 `--no-sandbox`）。
-- 应用自身也会在启动时追加 `--no-sandbox`（设置环境变量 `TODOLOCAL_KEEP_SANDBOX=1` 可关闭），因此只要 Chromium 能起来，后续子进程就不会再被拦。
+- 应用自身也会在启动时追加 `--no-sandbox`（设置环境变量 `TODOLOCAL_KEEP_SANDBOX=1` 可关闭），因此只要 Chromium 能起来，后续子进程就不会再被拦。取舍说明：Chromium 沙箱默认关闭是为兼容部分机器；应用以严格 CSP、`contextIsolation: true`、禁用 Node 集成、仅加载本地文件、拦截全部外部请求与导入数据净化作为补偿。
+- 托盘图标常驻（Windows 11 `IsPromoted`）与任务栏应用身份会写入当前用户注册表 `HKCU`（如 `HKCU\Control Panel\NotifyIconSettings`），不写入系统级目录 `HKLM`。
 - 日志里出现「已有实例在运行（pid=…）」但任务管理器里没有 `ToDoLocal.exe`：1.2.0 起用 `<软件目录>/ToDoLocal-Data/instance.pid` 复核，只有该 PID 仍存活才会阻止启动，残留的 PID 文件不会阻塞。
-- 已有实例常驻托盘时，再次启动不会新开窗口，而是唤起原窗口（日志记录「检测到重复启动」）；点窗口右上角 × 只是隐藏到托盘，要真正退出请用托盘右键菜单「退出」。
+- 已有实例常驻托盘时，再次启动不会新开窗口，而是唤起原窗口（日志记录「检测到重复启动」）；点窗口右上角 × 默认隐藏到托盘（可在设置 → 行为中改为直接退出），要真正退出也可用托盘右键菜单「退出」。
 - 关闭窗口后托盘图标消失或找不到时：再次启动会通过 `ToDoLocal-Data/wake.flag` 请求已有实例把窗口显示出来（日志记录「收到唤醒请求」）；若托盘创建失败，关闭窗口将直接退出而不是隐藏，避免应用失联。
 - 往工作区拖入文件没反应时：先确认软件不是「以管理员身份运行」。Windows 会拦截从普通资源管理器到提权窗口的拖放（UIPI），此时详情面板工作区下方会显示提示，改用「添加文件…」即可；拖放过程会写进 `launch.log`（`[ui] dragover/drop …`），便于排查。
 - 双击 `ToDoLocal.exe` 没反应：本机 Electron 45 的 Chromium 沙箱无法初始化（连最小的 Electron 示例都起不来），必须在命令行带 `--no-sandbox`。软件已把用户环境变量 `ELECTRON_DISABLE_SANDBOX=1` 作为兜底（设置后需重启资源管理器或注销一次才生效），`启动.bat` 与桌面快捷方式也会显式带上该参数。取消兜底：`setx ELECTRON_DISABLE_SANDBOX ""`。
@@ -226,28 +296,37 @@ env -u ELECTRON_RUN_AS_NODE npx electron tools/verify.js
 | --- | --- |
 | 绿色版数据位置 | `<软件目录>/ToDoLocal-Data/data.json` |
 | 开发态数据位置 | `%APPDATA%/ToDoLocal/data/data.json` |
-| 写入策略 | 先写 `data.json.tmp` 再 `rename` 原子替换；窗口关闭前 `sendSync` 兜底落盘 |
-| 备份 | 设置菜单中导出 / 导入 JSON；更多菜单可导出 Excel 任务清单 |
+| 写入策略 | 先写 `data.json.tmp` 再 `rename` 原子替换；窗口关闭前 `sendSync` 兜底落盘；写入失败顶部横幅可见并自动重试（每 10 秒，可手动立即重试） |
+| 备份 | 每日首次写盘前自动备份到 `data/backups/data-YYYY-MM-DD.json`，保留最近 11 份；`data.json` 损坏时另存 `backups/corrupt-时间戳.json` 且不覆盖旧备份；设置内导出 / 导入 JSON（导入前预览数量、二次确认并先做快照备份）；更多菜单可导出 Excel 任务清单 |
+| 安全 | 严格 CSP（`default-src 'self'`、`connect-src 'none'`）；导入数据经 `normalize()` 白名单净化；写盘与导出前剔除 `__` 运行期字段；Chromium 沙箱默认关闭（以本地资源隔离、CSP 与无网络访问补偿，`TODOLOCAL_KEEP_SANDBOX=1` 可尝试开启） |
+| 注册表 | 绿色版不写系统级目录；系统托盘图标常驻（`IsPromoted`）与任务栏应用身份写入当前用户 `HKCU` 注册表，开机自启同样仅影响当前用户 |
 | 图标 | `build/icon.ico` 与 `src/icon.ico` 由 `build/gen_icon.py` 同源生成，含 16–256 共 7 个尺寸，窗口 / 任务栏 / 托盘共用 |
 | 网络 | 应用层无任何出站请求；主进程显式拦截外部 URL |
 
-提醒功能仅在应用运行时生效，不注册后台服务。成品未做代码签名，首次运行可能触发 Windows SmartScreen，需选择「更多信息 → 仍要运行」。
+提醒功能仅在应用运行时生效，不注册后台服务；应用隐藏到托盘后仍保持正常提醒轮询。成品未做代码签名，首次运行可能触发 Windows SmartScreen，需选择「更多信息 → 仍要运行」。
 
 ## 项目结构
 
 ```
 src/
-  main.js       Electron 主进程：窗口 / 托盘 / IPC / 数据文件 / 网络拦截
+  main.js       Electron 主进程：窗口 / 托盘 / IPC / 数据文件与备份 / 网络拦截
   preload.js    contextBridge 暴露的最小 API（contextIsolation: true）
-  index.html    界面结构与内联 SVG 图标
-  tokens.css    设计变量：配色 / 圆角 / 阴影 / 字号 / 动效（6 套主题在此定义）
-  styles.css    结构与组件样式（含柔和立体皮肤层）
+  index.html    界面结构与内联 SVG 图标（含 CSP 元信息）
+  tokens.css    方向 A 设计令牌：4 主题色 × 5 强调色、字号三档、间距 / 圆角 / 动效
+  styles.css    方向 A 组件与布局样式（含响应式与降低动效适配）
   app.js        渲染层状态管理、渲染、命令与事件
+  schedule.js   调度纯函数：提醒偏移、重复规则、截止时间与月末钳制
+  quickparse.js 快速添加解析器（v1.5 接入添加栏，本版界面暂未启用）
   xlsx.js       零依赖 XLSX 生成器（导出到 Excel）
   icon.ico      开发态窗口 / 托盘图标（与 build/icon.ico 同源）
 build/         应用图标资源与生成脚本（gen_icon.py 一次生成两处图标）
-tools/verify.js 真实 Electron 环境自动化验收（34 项）
-docs/screenshots/  README 截图
+tools/
+  verify-*.js    真实 Electron 验收（verify.js 73 项 + verify-page-helper.js + verify-corrupt-child.js）
+  test-*.js      独立单元测试（test-schedule.js 58 项 / test-quickparse.js 102 项）
+  check-contrast.js  4 主题色 × 5 强调色对比度校验（680 项断言）
+  after-pack.js  electron-builder afterPack 裁剪（default_app.asar 与多余 locale）
+  pack-asar.js   离线重打 app.asar
+docs/screenshots/  README 截图（main-light / main-dark / mini-panel / context-menu / settings-appearance）
 ```
 
 ## 贡献

@@ -57,7 +57,7 @@ if (process.env.ELECTRON_RUN_AS_NODE && process.versions.electron) {
   process.exit(0);
 }
 
-const { app, BrowserWindow, ipcMain, Menu, Notification, dialog, session, shell, Tray, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Notification, dialog, session, shell, Tray, nativeImage, screen, globalShortcut, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -70,7 +70,8 @@ app.commandLine.appendSwitch('disable-domain-reliability');
 app.commandLine.appendSwitch('no-first-run');
 // 部分机器/受限环境下 Chromium 子进程（GPU、渲染器）创建会被拒绝，表现为双击后秒退且不留日志。
 // 本应用严格离线、只加载本地文件，这里关闭 Chromium 沙箱以保证能启动。
-if (process.env.TODOLOCAL_KEEP_SANDBOX !== '1') {
+const SANDBOX_DISABLED = process.env.TODOLOCAL_KEEP_SANDBOX !== '1';
+if (SANDBOX_DISABLED) {
   app.commandLine.appendSwitch('no-sandbox');
   app.commandLine.appendSwitch('disable-gpu-sandbox');
 }
@@ -78,12 +79,68 @@ app.setAppUserModelId('cn.local.todolist.app');
 
 const LARGE = { width: 1280, height: 820 };
 const MINI = { width: 380, height: 620 };
+// 方向 A 设计稿的最小窗口尺寸：大/小面板统一 380×620。
+const MIN_WINDOW = { width: 380, height: 620 };
+const DEFAULT_BACKGROUND = '#F5F2EB';
+const MAX_NOTIFICATION_REFS = 30;
 
 let win = null;
 // 大/小面板各自记住自己的窗口位置与大小（切换时互不覆盖），首次用默认尺寸并居中。
 let currentWinMode = 'large';
 let winModeInitialized = false;
-const modeBounds = { large: null, mini: null };
+let windowModeTransition = false;
+let windowConfig = defaultWindowConfig();
+let windowConfigSaveTimer = null;
+let WINDOW_FILE = null;
+let rendererCrashTimer = null;
+let rendererCrashTimestamps = [];
+let shortcutAccelerator = '';
+let trayTasksSignature = '';
+const notificationRefs = new Set();
+
+function isValidRect(b) {
+  return Boolean(b) && Number.isFinite(b.x) && Number.isFinite(b.y)
+    && Number.isFinite(b.width) && Number.isFinite(b.height)
+    && b.width > 0 && b.height > 0;
+}
+
+function normalizeRect(b) {
+  return {
+    x: Math.round(b.x),
+    y: Math.round(b.y),
+    width: Math.round(b.width),
+    height: Math.round(b.height),
+  };
+}
+
+function defaultWindowConfig() {
+  return {
+    mode: 'large',
+    bounds: { large: null, mini: null },
+    maximized: false,
+    largeMaximized: false,
+    closeAction: 'tray',
+    trayHintShown: false,
+  };
+}
+
+function cloneWindowConfig() {
+  return JSON.parse(JSON.stringify(windowConfig));
+}
+
+/** 仅接受 #RGB / #RRGGBB / #RRGGBBAA，其它值（含超长字符串）一律忽略。 */
+function normalizeBackgroundColor(value) {
+  if (typeof value !== 'string') return null;
+  const s = value.trim();
+  if (!s || s.length > 9) return null;
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(s) ? s : null;
+}
+
+function applyWindowBackground(color) {
+  if (!win || win.isDestroyed()) return;
+  if (typeof win.setBackgroundColor !== 'function') return;
+  try { win.setBackgroundColor(color); } catch (_) { /* 忽略非法颜色或平台限制 */ }
+}
 
 /** 判断一组窗口边界是否仍落在某个显示器的工作区内（避免还原到已拔掉的屏幕）。 */
 function boundsOnScreen(b) {
@@ -96,12 +153,117 @@ function boundsOnScreen(b) {
     });
   } catch (_) { return true; }
 }
+
+/** 读取 window.json 中的窗口配置；损坏或缺失时退回默认配置。 */
+function loadWindowConfig() {
+  const def = defaultWindowConfig();
+  if (!WINDOW_FILE) return def;
+  try {
+    if (!fs.existsSync(WINDOW_FILE)) return def;
+    const raw = fs.readFileSync(WINDOW_FILE, 'utf8');
+    if (!raw.trim()) return def;
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return def;
+    const cfg = def;
+    cfg.mode = obj.mode === 'mini' ? 'mini' : 'large';
+    const largeMaximized = typeof obj.largeMaximized === 'boolean'
+      ? obj.largeMaximized
+      : (obj.mode === 'large' && Boolean(obj.maximized));
+    cfg.largeMaximized = largeMaximized;
+    cfg.maximized = cfg.mode === 'large' && (typeof obj.largeMaximized === 'boolean'
+      ? largeMaximized
+      : Boolean(obj.maximized));
+    cfg.closeAction = obj.closeAction === 'quit' ? 'quit' : 'tray';
+    cfg.trayHintShown = Boolean(obj.trayHintShown);
+    if (obj.bounds && typeof obj.bounds === 'object') {
+      for (const mode of ['large', 'mini']) {
+        const b = obj.bounds[mode];
+        if (isValidRect(b)) cfg.bounds[mode] = normalizeRect(b);
+      }
+    }
+    const bg = normalizeBackgroundColor(obj.backgroundColor);
+    if (bg) cfg.backgroundColor = bg;
+    return cfg;
+  } catch (err) {
+    logLine(`窗口配置读取失败：${err.message}`);
+    return def;
+  }
+}
+
+function writeFileAtomic(file, content) {
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, content);
+  fs.renameSync(tmp, file);
+}
+
+function saveWindowConfig() {
+  if (!WINDOW_FILE) return false;
+  try {
+    fs.mkdirSync(path.dirname(WINDOW_FILE), { recursive: true });
+    writeFileAtomic(WINDOW_FILE, JSON.stringify(windowConfig, null, 2));
+    return true;
+  } catch (err) {
+    logLine(`窗口配置写入失败：${err.message}`);
+    return false;
+  }
+}
+
+function currentNormalBounds() {
+  if (!win || win.isDestroyed()) return null;
+  try {
+    if (typeof win.getNormalBounds === 'function') {
+      const b = win.getNormalBounds();
+      if (isValidRect(b)) return normalizeRect(b);
+    }
+  } catch (_) { /* 回退到 getBounds */ }
+  try {
+    const b = win.getBounds();
+    return isValidRect(b) ? normalizeRect(b) : null;
+  } catch (_) { return null; }
+}
+
+/** 把当前窗口位置/大小记到当前形态下；最大化时使用还原后的正常尺寸。 */
+function captureCurrentWindowBounds() {
+  const b = currentNormalBounds();
+  if (!b) return;
+  windowConfig.bounds[currentWinMode] = b;
+}
+
+function scheduleWindowConfigSave() {
+  clearTimeout(windowConfigSaveTimer);
+  windowConfigSaveTimer = setTimeout(() => {
+    windowConfigSaveTimer = null;
+    if (!win || win.isDestroyed()) return;
+    captureCurrentWindowBounds();
+    saveWindowConfig();
+  }, 300);
+}
+
+function saveWindowConfigNow() {
+  clearTimeout(windowConfigSaveTimer);
+  windowConfigSaveTimer = null;
+  captureCurrentWindowBounds();
+  saveWindowConfig();
+}
+
+/** 取某个形态已保存的 bounds，校验仍位于可用屏幕内并按最小尺寸兜底。 */
+function savedBoundsFor(mode) {
+  const b = windowConfig.bounds[mode];
+  if (!isValidRect(b)) return null;
+  if (!boundsOnScreen(b)) return null;
+  return {
+    x: Math.round(b.x),
+    y: Math.round(b.y),
+    width: Math.max(MIN_WINDOW.width, Math.round(b.width)),
+    height: Math.max(MIN_WINDOW.height, Math.round(b.height)),
+  };
+}
+
 let tray = null;
 let DATA_FILE = null;
 let isQuitting = false;
-let trayHintShown = false;
-// 托盘顶部展示的重要任务（由渲染层推送：{ view, label, tasks:[{id,title}] }，最多 5 项）。
-let trayTasks = { view: 'upcoming', label: '即将到期', tasks: [] };
+// 托盘顶部展示的重要任务（由渲染层推送：{ view, label, total, tasks:[{id,title,completed?}] }，最多 5 项）。
+let trayTasks = { view: 'upcoming', label: '即将到期', total: 0, tasks: [] };
 
 /** 运行期日志：与启动痕迹写同一个文件；数据文件尚未确定时退回临时目录。 */
 function logLine(message) {
@@ -186,25 +348,233 @@ function pickDataFile() {
   return path.join(app.getPath('temp'), 'ToDoLocal-data.json');
 }
 
-function readData() {
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function backupsDir() {
+  return path.join(path.dirname(DATA_FILE), 'backups');
+}
+
+function ensureBackupsDir() {
+  const dir = backupsDir();
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** 本地日期 YYYY-MM-DD（每日备份文件名用）。 */
+function dateStamp(d = new Date()) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** 本地时间 YYYYMMDD-HHmmss（损坏文件 / 手动备份文件名用）。 */
+function timeStamp(d = new Date()) {
+  return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`;
+}
+
+/** 只保留最近 11 份每日备份（data-YYYY-MM-DD.json），多余的按日期删最旧。 */
+function pruneDailyBackups() {
   try {
-    if (!fs.existsSync(DATA_FILE)) return null;
-    const raw = fs.readFileSync(DATA_FILE, 'utf8');
-    if (!raw.trim()) return null;
-    return JSON.parse(raw);
+    const dir = backupsDir();
+    if (!fs.existsSync(dir)) return;
+    const files = fs.readdirSync(dir).filter((name) => /^data-\d{4}-\d{2}-\d{2}\.json$/.test(name)).sort();
+    while (files.length > 11) {
+      const old = files.shift();
+      try {
+        fs.unlinkSync(path.join(dir, old));
+        logLine(`清理旧备份：${old}`);
+      } catch (err) {
+        logLine(`清理旧备份失败 ${old}：${err.message}`);
+      }
+    }
   } catch (err) {
-    console.error('[data] 读取失败:', err.message);
-    return null;
+    logLine(`清理备份失败：${err.message}`);
   }
+}
+
+/** 当天首次写盘后生成每日备份；备份失败不影响主数据落盘。 */
+function dailyBackup(content) {
+  try {
+    const dir = ensureBackupsDir();
+    const name = `data-${dateStamp()}.json`;
+    const target = path.join(dir, name);
+    if (!fs.existsSync(target)) {
+      writeFileAtomic(target, content);
+      logLine(`已创建每日备份：${name}`);
+      pruneDailyBackups();
+    }
+  } catch (err) {
+    logLine(`每日备份失败：${err.message}`);
+  }
+}
+
+function corruptDataResult(reason) {
+  let backupPath = null;
+  try {
+    const dir = ensureBackupsDir();
+    const now = new Date();
+    const base = `corrupt-${timeStamp(now)}-${String(now.getMilliseconds()).padStart(3, '0')}`;
+    backupPath = uniqueBackupPath(dir, base);
+    fs.copyFileSync(DATA_FILE, backupPath);
+    logLine(`数据文件损坏（${reason}），已备份到 ${backupPath}`);
+  } catch (err) {
+    logLine(`数据文件损坏（${reason}），备份失败：${err.message}`);
+  }
+  return { __corrupt: true, backupPath };
+}
+
+function readData() {
+  let raw;
+  try {
+    raw = fs.readFileSync(DATA_FILE, 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    // 读取 I/O 错误不能当成文件损坏处理，否则会用默认数据覆盖掉尚可恢复的文件。
+    console.error('[data] 读取失败:', err.message);
+    logLine(`读取数据失败：${err.message}`);
+    return { __ioError: true, error: err.message || '读取数据失败' };
+  }
+  if (!raw.trim()) return corruptDataResult('文件为空');
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    return corruptDataResult(`JSON 解析失败：${err.message}`);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return corruptDataResult('内容不是对象');
+  }
+  if (!Array.isArray(parsed.tasks)) {
+    return corruptDataResult('tasks 不是数组');
+  }
+  return parsed;
 }
 
 function writeData(data) {
   const dir = path.dirname(DATA_FILE);
   fs.mkdirSync(dir, { recursive: true });
-  const tmp = DATA_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmp, DATA_FILE);
+  // 记录写入前的原始数据，当天首次写盘优先备份这份旧数据；原来没有文件时用本次数据。
+  let previous = null;
+  try {
+    if (fs.existsSync(DATA_FILE)) previous = fs.readFileSync(DATA_FILE);
+  } catch (_) { previous = null; }
+  const json = JSON.stringify(data, null, 2);
+  writeFileAtomic(DATA_FILE, json);
+  dailyBackup(previous !== null ? previous : json);
   return true;
+}
+
+/** 备份文件名里的 kind 只允许安全字符，避免路径穿越。 */
+function safeBackupKind(kind) {
+  const raw = String(kind == null ? '' : kind).trim();
+  const safe = raw.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^\.+/, '').slice(0, 40).replace(/[-\s]+$/g, '');
+  return safe || 'backup';
+}
+
+function uniqueBackupPath(dir, baseName) {
+  let target = path.join(dir, `${baseName}.json`);
+  let i = 2;
+  while (fs.existsSync(target)) {
+    target = path.join(dir, `${baseName}-${i}.json`);
+    i += 1;
+  }
+  return target;
+}
+
+function currentSystemTheme() {
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
+
+function isSandboxDisabled() {
+  try {
+    if (app.commandLine.hasSwitch('no-sandbox')) return true;
+  } catch (_) { /* 忽略 */ }
+  return SANDBOX_DISABLED;
+}
+
+function normalizeNotifyPayload(titleOrPayload, body) {
+  if (titleOrPayload && typeof titleOrPayload === 'object' && !Array.isArray(titleOrPayload)) {
+    const src = titleOrPayload;
+    const payload = Object.assign({}, src);
+    payload.title = String(src.title == null ? 'To Do · 任务提醒' : src.title);
+    payload.body = String(src.body == null ? '' : src.body);
+    if (src.kind === 'task' || src.kind === 'missed') payload.kind = src.kind;
+    else delete payload.kind;
+    if (src.taskId != null) payload.taskId = String(src.taskId);
+    if (Array.isArray(src.ids)) payload.ids = src.ids.map((id) => String(id));
+    return payload;
+  }
+  return {
+    title: String(titleOrPayload == null ? 'To Do · 任务提醒' : titleOrPayload),
+    body: String(body == null ? '' : body),
+  };
+}
+
+function trimNotificationRefs() {
+  while (notificationRefs.size > MAX_NOTIFICATION_REFS) {
+    const oldest = notificationRefs.values().next().value;
+    if (oldest === undefined) break;
+    notificationRefs.delete(oldest);
+  }
+}
+
+/** 统一创建系统通知并保留引用，防止 Notification 被 GC 后点击事件丢失。 */
+function showSystemNotification(payload, onClick) {
+  if (!Notification.isSupported()) return false;
+  let n = null;
+  try {
+    n = new Notification({
+      title: payload.title || 'To Do · 任务提醒',
+      body: payload.body || '',
+      silent: false,
+    });
+    notificationRefs.add(n);
+    trimNotificationRefs();
+    const release = () => { try { notificationRefs.delete(n); } catch (_) { /* 忽略 */ } };
+    n.on('click', () => {
+      release();
+      if (typeof onClick === 'function') {
+        try { onClick(); } catch (err) { logLine(`通知点击处理失败：${err.message}`); }
+      }
+    });
+    n.on('close', release);
+    n.on('failed', release);
+    n.show();
+    return true;
+  } catch (err) {
+    if (n) {
+      try { notificationRefs.delete(n); } catch (_) { /* 忽略 */ }
+    }
+    logLine(`通知发送失败：${err.message}`);
+    return false;
+  }
+}
+
+/** 注册/注销全局快捷键；新快捷键注册失败时连同旧注册一起清空，返回失败原因。 */
+function setGlobalShortcut(accelerator) {
+  const next = typeof accelerator === 'string' ? accelerator.trim() : '';
+  if (shortcutAccelerator) {
+    try { globalShortcut.unregister(shortcutAccelerator); } catch (_) { /* 忽略 */ }
+    shortcutAccelerator = '';
+  }
+  if (!next) return { ok: true, accelerator: '', error: null };
+  let ok = false;
+  try {
+    ok = globalShortcut.register(next, () => {
+      logLine(`全局快捷键触发：${next}`);
+      showWindow();
+      sendToRenderer('shortcut:focus-add');
+    });
+  } catch (err) {
+    return { ok: false, accelerator: '', error: err.message || '快捷键格式无效' };
+  }
+  if (!ok) {
+    try { globalShortcut.unregister(next); } catch (_) { /* 忽略 */ }
+    return { ok: false, accelerator: '', error: `快捷键 ${next} 注册失败，可能已被其他程序占用或格式无效` };
+  }
+  shortcutAccelerator = next;
+  logLine(`已注册全局快捷键：${next}`);
+  return { ok: true, accelerator: next, error: null };
 }
 
 function setAutoStart(enable) {
@@ -330,23 +700,36 @@ function trayLabel(text, width) {
 }
 
 function refreshTrayMenu() {
-  if (!tray) return;
-  const label = (trayTasks && trayTasks.label) || '即将到期';
-  const list = (trayTasks && trayTasks.tasks) || [];
+  if (!tray || tray.isDestroyed()) return;
+  const payload = trayTasks || {};
+  const label = payload.label || '即将到期';
+  const list = Array.isArray(payload.tasks) ? payload.tasks : [];
   const items = [];
   // 顶部：选定的重要清单（即将到期 / 已计划 / 今日完成），按截止日期取前 5 项。
-  const total = (trayTasks && typeof trayTasks.total === 'number') ? trayTasks.total : list.length;
+  const total = typeof payload.total === 'number' ? payload.total : list.length;
   items.push({ label: trayLabel(total ? `${label} · 共 ${total} 项` : label, 22), enabled: false });
   if (!list.length) {
     items.push({ label: trayLabel('（暂无任务）', 22), enabled: false });
   } else {
     list.slice(0, 5).forEach((t) => {
+      const done = Boolean(t.completed);
       items.push({
         label: trayLabel(t.title, 24),
-        click: () => {
-          showWindow();
-          sendToRenderer('tray:open-task', { id: t.id, view: (trayTasks && trayTasks.view) || 'upcoming' });
-        },
+        submenu: [
+          {
+            label: '打开详情',
+            click: () => {
+              showWindow();
+              sendToRenderer('tray:open-task', { id: t.id, view: (trayTasks && trayTasks.view) || 'upcoming' });
+            },
+          },
+          {
+            label: done ? '标记为未完成' : '标记为已完成',
+            click: () => {
+              if (win && !win.isDestroyed()) sendToRenderer('tray:toggle-task', { id: t.id, completed: !done });
+            },
+          },
+        ],
       });
     });
   }
@@ -354,23 +737,65 @@ function refreshTrayMenu() {
   items.push({ label: '切换到小面板', click: () => { showWindow(); sendToRenderer('tray:toggle-mini'); } });
   items.push({
     label: '开机自启', type: 'checkbox', checked: Boolean(app.getLoginItemSettings().openAtLogin),
-    click: (item) => { setAutoStart(item.checked); refreshTrayMenu(); },
+    click: (item) => {
+      const next = setAutoStart(item.checked);
+      refreshTrayMenu();
+      sendToRenderer('tray:autostart-changed', next);
+    },
   });
   items.push({ type: 'separator' });
   items.push({ label: '退出', click: () => { isQuitting = true; app.quit(); } });
   tray.setContextMenu(Menu.buildFromTemplate(items));
 }
 
+/** 切换窗口形态：先保存离开形态的 bounds（及大面板最大化状态），再恢复目标形态的 bounds 并持久化 mode。 */
+function applyWindowMode(target) {
+  if (!win || win.isDestroyed()) return;
+  const from = currentWinMode;
+  windowModeTransition = true;
+  try {
+    captureCurrentWindowBounds();
+    // 离开大面板前记录它是否最大化；小面板本身不最大化，切回大面板时再恢复。
+    if (currentWinMode === 'large') windowConfig.largeMaximized = win.isMaximized();
+    if (win.isMaximized()) {
+      try { win.unmaximize(); } catch (_) { /* 忽略 */ }
+    }
+    currentWinMode = target;
+    const saved = savedBoundsFor(target);
+    if (saved) {
+      // 直接沿用并保留目标形态已保存的 bounds；setBounds 在部分平台上异步生效，
+      // 不能立刻读回 getBounds 覆盖它（否则会把恢复的 mini/large 尺寸冲掉）。
+      windowConfig.bounds[target] = saved;
+      win.setBounds(saved);
+    } else {
+      const size = target === 'mini' ? MINI : LARGE;
+      win.setSize(size.width, size.height);
+      win.center();
+    }
+    if (target === 'large' && windowConfig.largeMaximized) {
+      try { win.maximize(); } catch (_) { /* 忽略 */ }
+    }
+    windowConfig.mode = target;
+    windowConfig.maximized = target === 'large' && Boolean(windowConfig.largeMaximized);
+    saveWindowConfig();
+    logLine(`窗口形态切换：${from} → ${target} bounds=${JSON.stringify(windowConfig.bounds[target])} largeMaximized=${windowConfig.largeMaximized}`);
+  } finally {
+    windowModeTransition = false;
+  }
+}
+
 function createWindow() {
+  const mode = currentWinMode;
+  const saved = savedBoundsFor(mode);
+  const fallback = mode === 'mini' ? MINI : LARGE;
   win = new BrowserWindow({
-    width: LARGE.width,
-    height: LARGE.height,
-    minWidth: 940,
-    minHeight: 560,
+    ...(saved || { width: fallback.width, height: fallback.height }),
+    minWidth: MIN_WINDOW.width,
+    minHeight: MIN_WINDOW.height,
     show: false,
     frame: false,
     icon: iconFile(),
-    backgroundColor: '#f4f6fb',
+    backgroundColor: windowConfig.backgroundColor || DEFAULT_BACKGROUND,
     title: 'To Do · 本地版',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -379,12 +804,20 @@ function createWindow() {
       sandbox: false,
       spellcheck: false,
       devTools: false,
+      // 隐藏到托盘后仍按正常节奏跑提醒轮询（修复 R7 后台节流）。
+      backgroundThrottling: false,
     },
   });
 
+  if (!saved) {
+    try { win.center(); } catch (_) { /* 忽略 */ }
+  }
+  const initialActual = currentNormalBounds();
+  if (initialActual) windowConfig.bounds[mode] = initialActual;
+
   Menu.setApplicationMenu(null);
   win.loadFile(path.join(__dirname, 'index.html'));
-  logLine(`窗口已创建，开始加载界面：${path.join(__dirname, 'index.html')}`);
+  logLine(`窗口已创建，开始加载界面：${path.join(__dirname, 'index.html')} mode=${mode} bounds=${JSON.stringify(windowConfig.bounds[mode])}`);
   // Windows 任务栏按钮取窗口图标：显式设置一次，避免回退到 electron.exe 自带的 Electron 图标。
   try {
     const img = nativeImage.createFromPath(iconFile()).resize({ width: 48, height: 48 });
@@ -392,24 +825,54 @@ function createWindow() {
   } catch (err) {
     console.error('[icon] 设置窗口图标失败:', err.message);
   }
+  const showMainWindow = () => {
+    if (!win || win.isDestroyed()) return;
+    // 上次退出时是最大化状态：在窗口显示前恢复最大化。
+    if (windowConfig.maximized && currentWinMode === 'large' && !win.isMaximized()) {
+      try { win.maximize(); } catch (_) { /* 忽略 */ }
+    }
+    win.show();
+  };
   // 界面迟迟不 ready 时也把窗口显示出来，避免“进程在跑但看不到窗口”。
   const showFallback = setTimeout(() => {
     if (win && !win.isDestroyed() && !win.isVisible()) {
       logLine('界面 3 秒内未就绪，强制显示窗口');
-      win.show();
+      showMainWindow();
     }
   }, 3000);
   win.once('ready-to-show', () => {
     clearTimeout(showFallback);
     logLine('界面就绪，显示窗口');
-    win.show();
+    showMainWindow();
   });
 
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     logLine(`页面加载失败 code=${code} desc=${desc} url=${url}`);
   });
   win.webContents.on('render-process-gone', (_e, details) => {
-    logLine(`渲染进程退出 reason=${details && details.reason} exitCode=${details && details.exitCode}`);
+    const reason = details && details.reason;
+    logLine(`渲染进程退出 reason=${reason} exitCode=${details && details.exitCode}`);
+    if (isQuitting || reason === 'clean-exit') return;
+    const sourceWin = win;
+    if (!sourceWin || sourceWin.isDestroyed()) return;
+    // 防止崩溃循环：1 分钟内最多自动重载 3 次；同一轮重载防抖内只记一次时间戳。
+    if (rendererCrashTimer) {
+      clearTimeout(rendererCrashTimer);
+    } else {
+      const now = Date.now();
+      rendererCrashTimestamps = rendererCrashTimestamps.filter((t) => now - t < 60000);
+      if (rendererCrashTimestamps.length >= 3) {
+        logLine('渲染进程 1 分钟内连续退出 3 次，停止自动重载');
+        return;
+      }
+      rendererCrashTimestamps.push(now);
+    }
+    rendererCrashTimer = setTimeout(() => {
+      rendererCrashTimer = null;
+      if (isQuitting || !sourceWin || sourceWin.isDestroyed() || win !== sourceWin) return;
+      logLine('渲染进程恢复：自动重载页面');
+      try { sourceWin.reload(); } catch (err) { logLine(`自动重载失败：${err.message}`); }
+    }, 800);
   });
   win.webContents.on('preload-error', (_e, preloadPath, error) => {
     logLine(`preload 出错 ${preloadPath} ${error && error.message}`);
@@ -418,12 +881,37 @@ function createWindow() {
   const notifyMax = (value) => {
     if (win && !win.isDestroyed()) win.webContents.send('win:maximized-changed', value);
   };
-  win.on('maximize', () => notifyMax(true));
-  win.on('unmaximize', () => notifyMax(false));
+  win.on('maximize', () => {
+    windowConfig.maximized = true;
+    if (currentWinMode === 'large') windowConfig.largeMaximized = true;
+    if (!windowModeTransition) {
+      captureCurrentWindowBounds();
+      saveWindowConfig();
+    }
+    notifyMax(true);
+  });
+  win.on('unmaximize', () => {
+    windowConfig.maximized = false;
+    if (currentWinMode === 'large' && !windowModeTransition) windowConfig.largeMaximized = false;
+    if (!windowModeTransition) {
+      captureCurrentWindowBounds();
+      saveWindowConfig();
+    }
+    notifyMax(false);
+  });
+  win.on('move', scheduleWindowConfigSave);
+  win.on('resize', scheduleWindowConfigSave);
 
-  // 关闭按钮 = 隐藏到托盘，保持进程常驻；仅托盘“退出”触发真正关闭。
+  // 关闭按钮按设置隐藏到托盘或直接退出；隐藏时首次提示并持久化 trayHintShown。
   win.on('close', (event) => {
     if (isQuitting) return;
+    saveWindowConfigNow();
+    if (windowConfig.closeAction === 'quit') {
+      logLine('关闭按钮设置为退出应用');
+      if (win && !win.isDestroyed()) win.webContents.send('app:flush');
+      isQuitting = true;
+      return;
+    }
     if (!tray || tray.isDestroyed()) {
       // 没有可用托盘时隐藏窗口会让应用彻底失联，这里直接退出。
       logLine('托盘不可用，关闭窗口即退出应用');
@@ -433,14 +921,13 @@ function createWindow() {
     event.preventDefault();
     if (win && !win.isDestroyed()) win.webContents.send('app:flush');
     win.hide();
-    if (!trayHintShown) {
-      trayHintShown = true;
-      if (Notification.isSupported()) {
-        new Notification({
-          title: 'To Do 仍在后台运行',
-          body: '已最小化到系统托盘（任务栏右下角「^」里）。右键托盘图标可退出；若看不到图标，可在「设置 → 个性化 → 任务栏 → 其他系统托盘图标」中打开。',
-        }).show();
-      }
+    if (!windowConfig.trayHintShown) {
+      windowConfig.trayHintShown = true;
+      saveWindowConfig();
+      showSystemNotification({
+        title: 'To Do 仍在后台运行',
+        body: '已最小化到系统托盘（任务栏右下角「^」里）。右键托盘图标可退出；若看不到图标，可在「设置 → 个性化 → 任务栏 → 其他系统托盘图标」中打开。',
+      });
     }
   });
 }
@@ -449,6 +936,7 @@ function createWindow() {
 // 注意：受限环境里命名对象可能创建失败，requestSingleInstanceLock() 会误报“已有实例”，
 // 所以再用自己的 PID 文件复核一次，只有确实存在存活实例时才退出。
 DATA_FILE = pickDataFile();
+WINDOW_FILE = path.join(path.dirname(DATA_FILE), 'window.json');
 const instancePidFile = path.join(path.dirname(DATA_FILE), 'instance.pid');
 const wakeFile = path.join(path.dirname(DATA_FILE), 'wake.flag');
 
@@ -496,7 +984,15 @@ if (!lockAcquired && otherInstancePid) {
   } catch (_) { /* 写不了 PID 文件不影响启动 */ }
 
   app.on('second-instance', () => { logLine('检测到重复启动，唤起已有窗口'); ensureTray(); showWindow(); });
-  app.on('before-quit', () => { isQuitting = true; clearInstancePid(); logLine('应用退出'); });
+  app.on('before-quit', () => {
+    isQuitting = true;
+    saveWindowConfigNow();
+    clearInstancePid();
+    logLine('应用退出');
+  });
+  app.on('will-quit', () => {
+    try { globalShortcut.unregisterAll(); } catch (_) { /* 忽略 */ }
+  });
   app.on('child-process-gone', (_event, details) => {
     logLine(`子进程退出 type=${details && details.type} reason=${details && details.reason}`);
   });
@@ -510,6 +1006,18 @@ if (!lockAcquired && otherInstancePid) {
     logLine(`启动 v${app.getVersion()} name=${app.getName()} electron=${process.versions.electron} node=${process.versions.node} packaged=${app.isPackaged} data=${DATA_FILE}`);
     // 任务栏身份：部分 Electron 版本在 ready 之前调用不生效，这里在创建窗口前再设一次。
     app.setAppUserModelId('cn.local.todolist.app');
+
+    // 恢复上次的窗口形态 / 位置 / 大小 / 最大化等配置，并清理过旧的每日备份。
+    windowConfig = loadWindowConfig();
+    currentWinMode = windowConfig.mode === 'mini' ? 'mini' : 'large';
+    pruneDailyBackups();
+    logLine(`窗口配置：mode=${windowConfig.mode} maximized=${windowConfig.maximized} closeAction=${windowConfig.closeAction} bounds=${JSON.stringify(windowConfig.bounds)}`);
+
+    nativeTheme.on('updated', () => {
+      const theme = currentSystemTheme();
+      logLine(`系统主题变化：${theme}`);
+      sendToRenderer('system-theme-changed', theme);
+    });
 
     // 严格离线：仅允许本地资源，任何外部网络请求一律拦截。
     session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
@@ -536,51 +1044,148 @@ if (!lockAcquired && otherInstancePid) {
     }, 800);
 
     ipcMain.handle('data:load', () => readData());
-    ipcMain.handle('data:save', (_event, data) => writeData(data));
+    ipcMain.handle('data:save', (_event, data) => {
+      try {
+        writeData(data);
+        return { ok: true };
+      } catch (err) {
+        console.error('[data] 写入失败:', err.message);
+        logLine(`写入数据失败：${err.message}`);
+        return { ok: false, error: err.message || '写入失败' };
+      }
+    });
     ipcMain.on('data:save-sync', (event, data) => {
       try { writeData(data); event.returnValue = true; }
-      catch (err) { console.error('[data] 写入失败:', err.message); event.returnValue = false; }
+      catch (err) {
+        console.error('[data] 写入失败:', err.message);
+        logLine(`写入数据失败：${err.message}`);
+        event.returnValue = false;
+      }
+    });
+
+    ipcMain.handle('data:backup-now', (_event, kind, data) => {
+      try {
+        const dir = ensureBackupsDir();
+        const target = uniqueBackupPath(dir, `${safeBackupKind(kind)}-${timeStamp()}`);
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          const json = JSON.stringify(data, null, 2);
+          if (typeof json !== 'string') return { ok: false, error: '无效的数据快照' };
+          writeFileAtomic(target, json);
+          logLine(`已备份最新数据快照：${path.basename(target)}`);
+          return { ok: true, path: target };
+        }
+        if (!DATA_FILE || !fs.existsSync(DATA_FILE)) return { ok: false, error: '数据文件不存在' };
+        fs.copyFileSync(DATA_FILE, target);
+        logLine(`已手动备份数据：${path.basename(target)}`);
+        return { ok: true, path: target };
+      } catch (err) {
+        logLine(`手动备份失败：${err.message}`);
+        return { ok: false, error: err.message || '备份失败' };
+      }
+    });
+
+    ipcMain.handle('data:list-backups', () => {
+      const dir = backupsDir();
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        const backups = [];
+        for (const name of fs.readdirSync(dir)) {
+          if (/\.tmp/i.test(name) || !/\.json$/i.test(name)) continue;
+          const full = path.join(dir, name);
+          try {
+            const st = fs.statSync(full);
+            if (!st.isFile()) continue;
+            backups.push({ name, path: full, size: st.size, mtime: st.mtimeMs });
+          } catch (_) { /* 忽略单个文件 */ }
+        }
+        backups.sort((a, b) => b.mtime - a.mtime || b.name.localeCompare(a.name));
+        return { ok: true, dir, backups };
+      } catch (err) {
+        logLine(`读取备份列表失败：${err.message}`);
+        return { ok: false, dir, backups: [], error: err.message || '读取备份列表失败' };
+      }
+    });
+
+    ipcMain.handle('data:read-backup', (_event, name) => {
+      try {
+        const raw = String(name == null ? '' : name);
+        if (!raw || raw !== path.basename(raw) || raw === '.' || raw === '..' || raw.includes('/') || raw.includes('\\')) {
+          return { ok: false, error: '非法文件名' };
+        }
+        if (/\.tmp/i.test(raw) || !/\.json$/i.test(raw)) return { ok: false, error: '非法备份文件' };
+        const dir = path.resolve(backupsDir());
+        const target = path.resolve(dir, raw);
+        const rel = path.relative(dir, target);
+        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, error: '非法路径' };
+        if (!fs.existsSync(target) || !fs.statSync(target).isFile()) return { ok: false, error: '备份文件不存在' };
+        return { ok: true, content: fs.readFileSync(target, 'utf8') };
+      } catch (err) {
+        logLine(`读取备份失败：${err.message}`);
+        return { ok: false, error: err.message || '读取备份失败' };
+      }
+    });
+
+    ipcMain.handle('data:open-backups-dir', async () => {
+      try {
+        const dir = ensureBackupsDir();
+        const err = await shell.openPath(dir);
+        if (err) {
+          logLine(`打开备份目录失败：${err}`);
+          return false;
+        }
+        return true;
+      } catch (err) {
+        logLine(`打开备份目录失败：${err.message}`);
+        return false;
+      }
     });
 
     ipcMain.handle('app:info', () => ({
-      version: app.getVersion(),
+      version: appVersion && appVersion !== '?' ? appVersion : app.getVersion(),
       dataFile: DATA_FILE,
+      dataDir: path.dirname(DATA_FILE),
+      backupsDir: backupsDir(),
       appDir: app.isPackaged ? path.dirname(app.getPath('exe')) : path.join(__dirname, '..'),
       portable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR),
       packaged: app.isPackaged,
       autoStart: Boolean(app.getLoginItemSettings().openAtLogin),
       electron: process.versions.electron,
       elevated: detectElevated(),
+      systemTheme: currentSystemTheme(),
+      sandboxDisabled: isSandboxDisabled(),
     }));
 
+    ipcMain.handle('app:get-system-theme', () => currentSystemTheme());
+
     ipcMain.handle('data:export', async (_event, json) => {
-      const result = await dialog.showSaveDialog(win, {
-        title: '导出本地数据',
-        defaultPath: 'ToDoLocal-backup.json',
-        filters: [{ name: 'JSON 数据文件', extensions: ['json'] }],
-      });
-      if (result.canceled || !result.filePath) return { ok: false };
-      fs.writeFileSync(result.filePath, json, 'utf8');
-      return { ok: true, path: result.filePath };
+      try {
+        const result = await dialog.showSaveDialog(win, {
+          title: '导出本地数据',
+          defaultPath: 'ToDoLocal-backup.json',
+          filters: [{ name: 'JSON 数据文件', extensions: ['json'] }],
+        });
+        if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+        fs.writeFileSync(result.filePath, json, 'utf8');
+        return { ok: true, path: result.filePath };
+      } catch (err) {
+        logLine(`导出数据失败：${err.message}`);
+        return { ok: false, error: err.message || '导出失败' };
+      }
     });
 
     ipcMain.handle('data:import', async () => {
-      const result = await dialog.showOpenDialog(win, {
-        title: '导入本地数据',
-        properties: ['openFile'],
-        filters: [{ name: 'JSON 数据文件', extensions: ['json'] }],
-      });
-      if (result.canceled || !result.filePaths[0]) return { ok: false };
-      return { ok: true, content: fs.readFileSync(result.filePaths[0], 'utf8') };
-    });
-
-    ipcMain.handle('dialog:pick-folder', async () => {
-      const result = await dialog.showOpenDialog(win, {
-        title: '选择工作区目录',
-        properties: ['openDirectory'],
-      });
-      if (result.canceled || !result.filePaths[0]) return null;
-      return result.filePaths[0];
+      try {
+        const result = await dialog.showOpenDialog(win, {
+          title: '导入本地数据',
+          properties: ['openFile'],
+          filters: [{ name: 'JSON 数据文件', extensions: ['json'] }],
+        });
+        if (result.canceled || !result.filePaths || !result.filePaths[0]) return { ok: false, canceled: true };
+        return { ok: true, content: fs.readFileSync(result.filePaths[0], 'utf8') };
+      } catch (err) {
+        logLine(`导入数据失败：${err.message}`);
+        return { ok: false, error: err.message || '导入失败' };
+      }
     });
 
     // 工作区：可多选文件或目录（Windows 不支持同一次对话框混选，故由渲染层指定模式）。
@@ -677,19 +1282,54 @@ if (!lockAcquired && otherInstancePid) {
       }
     });
 
-    ipcMain.handle('notify', (_event, title, body) => {
-      if (Notification.isSupported()) {
-        new Notification({ title, body, silent: false }).show();
-        return true;
-      }
-      return false;
+    ipcMain.handle('notify', (_event, titleOrPayload, body) => {
+      const payload = normalizeNotifyPayload(titleOrPayload, body);
+      return showSystemNotification(payload, () => {
+        showWindow();
+        sendToRenderer('notify:click', payload);
+      });
     });
 
     ipcMain.handle('settings:get-autostart', () => Boolean(app.getLoginItemSettings().openAtLogin));
     ipcMain.handle('settings:set-autostart', (_event, enable) => {
       const result = setAutoStart(enable);
       refreshTrayMenu();
+      sendToRenderer('tray:autostart-changed', result);
       return result;
+    });
+
+    ipcMain.handle('settings:get-global-shortcut', () => ({
+      ok: true,
+      accelerator: shortcutAccelerator,
+      registered: Boolean(shortcutAccelerator) && globalShortcut.isRegistered(shortcutAccelerator),
+    }));
+    ipcMain.handle('settings:set-global-shortcut', (_event, accelerator) => setGlobalShortcut(accelerator));
+
+    ipcMain.handle('win:get-config', () => {
+      if (win && !win.isDestroyed()) captureCurrentWindowBounds();
+      return cloneWindowConfig();
+    });
+    ipcMain.handle('win:set-config', (_event, patch) => {
+      if (patch && typeof patch === 'object' && !Array.isArray(patch)) {
+        if (patch.closeAction === 'tray' || patch.closeAction === 'quit') windowConfig.closeAction = patch.closeAction;
+        if (typeof patch.trayHintShown === 'boolean') windowConfig.trayHintShown = patch.trayHintShown;
+        if (Object.prototype.hasOwnProperty.call(patch, 'backgroundColor')) {
+          const raw = patch.backgroundColor;
+          if (raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+            delete windowConfig.backgroundColor;
+            applyWindowBackground(DEFAULT_BACKGROUND);
+          } else {
+            const color = normalizeBackgroundColor(raw);
+            if (color) {
+              windowConfig.backgroundColor = color;
+              applyWindowBackground(color);
+            }
+          }
+        }
+      }
+      if (win && !win.isDestroyed()) captureCurrentWindowBounds();
+      saveWindowConfig();
+      return cloneWindowConfig();
     });
 
     ipcMain.handle('win:isMaximized', () => (win ? win.isMaximized() : false));
@@ -697,10 +1337,23 @@ if (!lockAcquired && otherInstancePid) {
     ipcMain.on('app:log', (_event, message) => logLine(`[ui] ${message}`));
     // 渲染层推送托盘顶部要展示的重要任务（设置中可切换来源），主进程据此重建托盘菜单。
     ipcMain.on('tray:update', (_event, payload) => {
-      if (payload && Array.isArray(payload.tasks)) {
-        trayTasks = { view: payload.view || 'upcoming', label: payload.label || '即将到期', tasks: payload.tasks.slice(0, 5) };
-        refreshTrayMenu();
-      }
+      if (!payload || !Array.isArray(payload.tasks)) return;
+      const next = {
+        view: payload.view || 'upcoming',
+        label: payload.label || '即将到期',
+        total: typeof payload.total === 'number' ? payload.total : payload.tasks.length,
+        tasks: payload.tasks.slice(0, 5).map((t) => ({
+          id: t && t.id,
+          title: t && t.title != null ? String(t.title) : '',
+          completed: Boolean(t && t.completed),
+        })),
+      };
+      const sig = JSON.stringify(next);
+      // 内容没变化就不重建托盘菜单，避免每次保存都刷新菜单（R10）。
+      if (sig === trayTasksSignature) return;
+      trayTasksSignature = sig;
+      trayTasks = next;
+      refreshTrayMenu();
     });
     // 只允许打开 http(s) 链接（关于页的 GitHub 地址），其它一律忽略。
     ipcMain.handle('shell:open-external', async (_event, url) => {
@@ -721,24 +1374,17 @@ if (!lockAcquired && otherInstancePid) {
     });
     ipcMain.on('win:mode', (_event, mode) => {
       if (!win || win.isDestroyed()) return;
-      if (win.isMaximized()) win.unmaximize();
       const target = mode === 'mini' ? 'mini' : 'large';
       const firstCall = !winModeInitialized;
       winModeInitialized = true;
-      // 首次（启动时应用上次的形态）直接用该形态的默认尺寸居中；之后切换才各自记住位置/大小。
-      if (!firstCall) { try { modeBounds[currentWinMode] = win.getBounds(); } catch (_) { /* 忽略取不到 */ } }
-      const saved = firstCall ? null : modeBounds[target];
-      const valid = saved && saved.width > 0 && saved.height > 0 && boundsOnScreen(saved);
-      if (target === 'mini') {
-        win.setMinimumSize(320, 420);
-        if (valid) win.setBounds({ x: saved.x, y: saved.y, width: Math.max(320, saved.width), height: Math.max(420, saved.height) });
-        else { win.setSize(MINI.width, MINI.height); win.center(); }
-      } else {
-        win.setMinimumSize(940, 560);
-        if (valid) win.setBounds({ x: saved.x, y: saved.y, width: Math.max(940, saved.width), height: Math.max(560, saved.height) });
-        else { win.setSize(LARGE.width, LARGE.height); win.center(); }
+      // 首次启动渲染层会同步形态：与已恢复形态一致时保留恢复的 bounds / 最大化状态，
+      // 不能把窗口重置回默认居中的尺寸；崩溃重载后的同步也走这里。
+      if (target === currentWinMode) {
+        if (firstCall) logLine(`窗口形态已恢复：${target}`);
+        if (windowConfig.mode !== target) { windowConfig.mode = target; saveWindowConfig(); }
+        return;
       }
-      currentWinMode = target;
+      applyWindowMode(target);
     });
 
     app.on('activate', () => {

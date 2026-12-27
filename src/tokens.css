@@ -1,141 +1,297 @@
 /* ============================================================
-   ToDoLocal · 设计变量（柔和立体 / Soft Neumorphism）
+   ToDoLocal · 设计变量（方向 A「纸感清单」）
    ------------------------------------------------------------
-   卡片与底同色，靠「一亮一暗」两道柔光阴影凸起，按下用内阴影。
-   颜色按角色定义：底色 / 卡片 / 文字 / 次要文字 / 分隔线 / 主色 / 点缀。
-   换风格只改这一个文件。
+   主题色（纸面中性阶）与强调色（墨色）彼此独立：
+   - 纸面：html[data-theme="paper" | "night" | "frost" | "dusk"]
+   - 墨色：html[data-accent="blue" | "green" | "red" | "orange" | "purple"]
+           深色变体由 html[data-mode="dark"] 覆盖（paper/frost 浅色，night/dusk 深色）
+   - 字号：html[data-font="sm" | "md" | "lg"]（--fs-14 为 13 / 14 / 16px）
+   颜色对比度由 tools/check-contrast.js 实算校验；换色后请重跑。
    ============================================================ */
 
 :root {
-  /* —— 字体 —— */
-  --font-title: "SF Pro Rounded", "PingFang SC", "HarmonyOS Sans SC", system-ui, sans-serif;
-  --font-body: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  /* —— 字体：只用系统字体栈，不加载网络字体 —— */
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
 
-  /* —— 圆角阶梯 —— */
-  --r-lg: 18px;   /* 卡片、弹窗、大面板 */
-  --r-md: 14px;   /* 中号块 */
-  --r-sm: 10px;   /* 小控件、输入框 */
+  /* —— 字号阶梯与行高（默认 24 / 20 / 17 / 14 / 13 / 12） —— */
+  --fs-24: 24px;
+  --fs-20: 20px;
+  --fs-17: 17px;
+  --fs-14: 14px;
+  --fs-13: 13px;
+  --fs-12: 12px;
+  --lh-tight: 1.25;
+  --lh-snug: 1.4;
+  --lh-body: 1.5;
+
+  /* —— 间距（4px 基准） —— */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-7: 28px;
+  --sp-8: 32px;
+
+  /* —— 圆角 —— */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
   --r-pill: 999px;
-  --radius: 18px; /* 旧基座规则沿用的卡片圆角别名 */
 
   /* —— 动效 —— */
-  --dur-fast: 130ms;
-  --dur: 200ms;
-  --dur-sheet: 320ms;
-  --ease: cubic-bezier(.4, 0, .2, 1);
-  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
-  --ease-sheet: cubic-bezier(.22, .61, .36, 1);
+  --dur-1: 120ms;   /* 悬停、按下 */
+  --dur-2: 160ms;   /* 状态确认：勾选、开关 */
+  --dur-3: 220ms;   /* 进入：菜单、弹层、Toast、对话框 */
+  --dur-4: 260ms;   /* 面板：详情滑入、迷你页切换 */
+  --ease-out: cubic-bezier(.2, 0, 0, 1);
+  --ease-inout: cubic-bezier(.4, 0, .2, 1);
 
-  /* —— 字号阶梯（全站统一 22/16/14/13/12，避免大小混杂） —— */
-  --fs-display: 22px;  /* 页面主标题 */
-  --fs-title: 16px;    /* 详情标题 / 弹窗标题 / 空态标题 */
-  --fs-lg: 14px;       /* 列表主文本 / 侧栏导航 / 添加输入 */
-  --fs-body: 13px;     /* 正文 / 输入 / 行文本 / 控件值 */
-  --fs-sm: 12px;       /* 分组标题 / 键值 / 次级标签 */
-  --fs-xs: 12px;       /* 提示 / 说明 / 元信息（可读最小 12px） */
-  /* —— 字重 —— */
-  --fw-title: 700;
-  --fw-semibold: 600;
-  --fw-medium: 500;
-  --fw-normal: 400;
+  /* —— 布局 —— */
+  --w-sidebar: 240px;
+  --w-rail: 56px;
+  --w-detail: 360px;
+  --h-titlebar: 40px;
+  --col-max: 880px;
+
+  /* —— 列表色点（8 个，沿用应用内已有的列表颜色） —— */
+  --list-1: #2563C9;
+  --list-2: #6A4FC0;
+  --list-3: #B8467E;
+  --list-4: #C4314B;
+  --list-5: #C1622A;
+  --list-6: #237A55;
+  --list-7: #00838F;
+  --list-8: #5C6470;
 }
 
-/* 凸起 / 凹陷阴影由各主题的明暗两色合成；值在下面主题里提供 --neu-dark / --neu-light。 */
-:root {
-  /* 柔和立体：暗影给体积、亮影收紧只做边缘高光，避免大片白色“光晕” */
-  --shadow: 5px 5px 12px var(--neu-dark), -2px -2px 6px var(--neu-light);
-  --shadow-raised: 5px 5px 12px var(--neu-dark), -2px -2px 6px var(--neu-light);
-  --shadow-raised-sm: 3px 3px 8px var(--neu-dark), -1px -1px 4px var(--neu-light);
-  --shadow-raised-xs: 2px 2px 5px var(--neu-dark), -1px -1px 3px var(--neu-light);
-  --shadow-inset: inset 4px 4px 9px var(--neu-dark), inset -2px -2px 5px var(--neu-light);
-  --shadow-inset-sm: inset 3px 3px 6px var(--neu-dark), inset -2px -2px 4px var(--neu-light);
-  /* 浮层 / 弹窗用中性投影，不用双色柔光，避免窗口外发光 */
-  --shadow-pop: 0 14px 34px rgba(30, 38, 54, .20), 0 3px 9px rgba(30, 38, 54, .10);
+/* ============================================================
+   纸面中性阶 · 4 套主题（不含强调色）
+   ============================================================ */
+
+/* —— 暖纸（浅色默认） —— */
+:root, html[data-theme="paper"] {
+  --bg: #F5F2EB;
+  --bg-sunken: #EDE9E0;
+  --sheet: #FBFAF6;
+  --raised: #FFFDF8;
+  --ink: #26231E;
+  --ink-2: #5B564C;
+  --ink-3: #6E685D;
+  --line: #E3DED3;
+  --line-strong: #CFC8BA;
+  --control: #857E70;
+  --control-hover: #5F594E;
+  --hover: rgba(38, 35, 30, .045);
+  --shimmer: rgba(255, 255, 255, .55);
+  --scrim: rgba(38, 35, 30, .34);
+  --star: #A86E0C;
+  --danger: #A23B2C;
+  --danger-hover: #8E3225;
+  --on-danger: #FFFFFF;
+  --danger-soft: rgba(162, 59, 44, .10);
+  --shadow-pop: 0 8px 24px rgba(46, 38, 26, .12), 0 1px 2px rgba(46, 38, 26, .08);
+  --shadow-dialog: 0 28px 72px rgba(46, 38, 26, .22), 0 2px 8px rgba(46, 38, 26, .08);
+  --shadow-sheet: -12px 0 32px rgba(46, 38, 26, .07);
 }
 
-/* ============ 经典蓝（默认 · 设计基准） ============ */
-html[data-theme="blue"] {
-  --main-bg: #E9EDF2;
-  --sidebar-bg: #E9EDF2;
-  --titlebar-bg: #E9EDF2;
-  --detail-bg: #E9EDF2;
-  --card: #E9EDF2;
-  --card-hover: #EEF1F6;
-  --input-bg: #E9EDF2;
-  --soft: #E3E8EF;
-  --nav-hover: #E3E8EF;
-  --nav-active: #DDE3F5;
-
-  --text: #2D3440;
-  --text-sub: #556072;
-  --line: #D3D9E1;
-  --titlebar-border: #D9DEE6;
-  --checkbox-border: #B6BECB;
-
-  --primary: #3E5BD8;
-  --on-primary: #FFFFFF;
-  --accent: #3E5BD8;          /* = 主色，供 app.js 内联色沿用 */
-  --accent-soft: #DDE2F7;
-  --accent-green: #22A06B;    /* 点缀：只做图形 */
-  --star: #22A06B;
-  --danger: #A3382F;
-  --danger-soft: #F2DAD7;
-
-  --neu-dark: #C8CED6;
-  --neu-light: #FFFFFF;
+/* —— 墨夜（深色默认，避开纯黑 / 纯白） —— */
+html[data-theme="night"] {
+  --bg: #1E1D1A;
+  --bg-sunken: #171614;
+  --sheet: #262521;
+  --raised: #2D2C28;
+  --ink: #ECE8DF;
+  --ink-2: #B2ACA1;
+  --ink-3: #9B9589;
+  --line: #36342F;
+  --line-strong: #4B4841;
+  --control: #90897C;
+  --control-hover: #B3AC9F;
+  --hover: rgba(236, 232, 223, .06);
+  --shimmer: rgba(255, 255, 255, .07);
+  --scrim: rgba(0, 0, 0, .52);
+  --star: #D9A84E;
+  --danger: #E6907F;
+  --danger-hover: #EFA495;
+  --on-danger: #2A1410;
+  --danger-soft: rgba(230, 144, 127, .14);
+  --shadow-pop: 0 10px 28px rgba(0, 0, 0, .46), 0 1px 2px rgba(0, 0, 0, .40);
+  --shadow-dialog: 0 32px 80px rgba(0, 0, 0, .60), 0 2px 8px rgba(0, 0, 0, .40);
+  --shadow-sheet: -12px 0 32px rgba(0, 0, 0, .28);
 }
 
-/* ============ 薰衣草 ============ */
-html[data-theme="purple"] {
-  --main-bg: #ECEAF3; --sidebar-bg: #ECEAF3; --titlebar-bg: #ECEAF3; --detail-bg: #ECEAF3;
-  --card: #ECEAF3; --card-hover: #F1EFF7; --input-bg: #ECEAF3; --soft: #E6E3EF;
-  --nav-hover: #E6E3EF; --nav-active: #E2DBF2;
-  --text: #2C2838; --text-sub: #5B566C; --line: #D6D0E0; --titlebar-border: #DCD6E6; --checkbox-border: #B9B2C8;
-  --primary: #6247B8; --on-primary: #FFFFFF; --accent: #6247B8; --accent-soft: #E4DCF4;
-  --accent-green: #22A06B; --star: #22A06B; --danger: #A3382F; --danger-soft: #EEDCD8;
-  --neu-dark: #CBC5DA; --neu-light: #FFFFFF;
+/* —— 霜白（浅色冷调） —— */
+html[data-theme="frost"] {
+  --bg: #F1F3F6;
+  --bg-sunken: #E8EBF0;
+  --sheet: #F9FAFC;
+  --raised: #FDFEFF;
+  --ink: #1F242C;
+  --ink-2: #4F5866;
+  --ink-3: #5F6978;
+  --line: #DCE1E8;
+  --line-strong: #C6CDD7;
+  --control: #727C8C;
+  --control-hover: #525C6B;
+  --hover: rgba(31, 36, 44, .045);
+  --shimmer: rgba(255, 255, 255, .55);
+  --scrim: rgba(20, 24, 32, .34);
+  --star: #9A6408;
+  --danger: #A23B2C;
+  --danger-hover: #8E3225;
+  --on-danger: #FFFFFF;
+  --danger-soft: rgba(162, 59, 44, .10);
+  --shadow-pop: 0 8px 24px rgba(28, 36, 48, .12), 0 1px 2px rgba(28, 36, 48, .08);
+  --shadow-dialog: 0 28px 72px rgba(28, 36, 48, .22), 0 2px 8px rgba(28, 36, 48, .08);
+  --shadow-sheet: -12px 0 32px rgba(28, 36, 48, .07);
 }
 
-/* ============ 薄荷绿 ============ */
-html[data-theme="green"] {
-  --main-bg: #E9F0EC; --sidebar-bg: #E9F0EC; --titlebar-bg: #E9F0EC; --detail-bg: #E9F0EC;
-  --card: #E9F0EC; --card-hover: #EFF4F0; --input-bg: #E9F0EC; --soft: #E1EBE4;
-  --nav-hover: #E1EBE4; --nav-active: #D7EDE0;
-  --text: #26302B; --text-sub: #526058; --line: #D2DED6; --titlebar-border: #D8E2DB; --checkbox-border: #B2BEB6;
-  --primary: #1E7A54; --on-primary: #FFFFFF; --accent: #1E7A54; --accent-soft: #D8EDE3;
-  --accent-green: #22A06B; --star: #22A06B; --danger: #A3382F; --danger-soft: #EBDBD6;
-  --neu-dark: #C6D4CC; --neu-light: #FFFFFF;
+/* —— 黛夜（深色冷调） —— */
+html[data-theme="dusk"] {
+  --bg: #1B1E24;
+  --bg-sunken: #14171C;
+  --sheet: #22262D;
+  --raised: #292D35;
+  --ink: #E7EBF2;
+  --ink-2: #AAB3C0;
+  --ink-3: #929CAB;
+  --line: #323843;
+  --line-strong: #474E5C;
+  --control: #8893A3;
+  --control-hover: #AAB4C3;
+  --hover: rgba(231, 235, 242, .06);
+  --shimmer: rgba(255, 255, 255, .07);
+  --scrim: rgba(0, 0, 0, .52);
+  --star: #D9A84E;
+  --danger: #E6907F;
+  --danger-hover: #EFA495;
+  --on-danger: #2A1410;
+  --danger-soft: rgba(230, 144, 127, .14);
+  --shadow-pop: 0 10px 28px rgba(0, 0, 0, .46), 0 1px 2px rgba(0, 0, 0, .40);
+  --shadow-dialog: 0 32px 80px rgba(0, 0, 0, .60), 0 2px 8px rgba(0, 0, 0, .40);
+  --shadow-sheet: -12px 0 32px rgba(0, 0, 0, .28);
 }
 
-/* ============ 暖阳橙 ============ */
-html[data-theme="peach"] {
-  --main-bg: #F2EBE5; --sidebar-bg: #F2EBE5; --titlebar-bg: #F2EBE5; --detail-bg: #F2EBE5;
-  --card: #F2EBE5; --card-hover: #F7F1EC; --input-bg: #F2EBE5; --soft: #EDE3DB;
-  --nav-hover: #EDE3DB; --nav-active: #F6E3D4;
-  --text: #2E2620; --text-sub: #5F5348; --line: #DED2C7; --titlebar-border: #E3D8CD; --checkbox-border: #C1B4A6;
-  --primary: #B85E28; --on-primary: #FFFFFF; --accent: #B85E28; --accent-soft: #F6E3D4;
-  --accent-green: #22A06B; --star: #22A06B; --danger: #A3382F; --danger-soft: #ECD9D2;
-  --neu-dark: #D7CAC0; --neu-light: #FFFFFF;
+/* ============================================================
+   强调色（墨色）· 5 套 · 浅色变体
+   与纸面主题独立；只用 data-accent 切换
+   ============================================================ */
+
+/* 墨蓝（默认） */
+:root, html[data-accent="blue"] {
+  --accent: #2F5B8F;
+  --accent-hover: #29507C;
+  --on-accent: #FFFFFF;
+  --accent-soft: rgba(47, 91, 143, .10);
 }
 
-/* ============ 樱花粉 ============ */
-html[data-theme="pink"] {
-  --main-bg: #F2E9EF; --sidebar-bg: #F2E9EF; --titlebar-bg: #F2E9EF; --detail-bg: #F2E9EF;
-  --card: #F2E9EF; --card-hover: #F7F0F4; --input-bg: #F2E9EF; --soft: #EBE0E7;
-  --nav-hover: #EBE0E7; --nav-active: #F5DBE8;
-  --text: #2E2329; --text-sub: #63535C; --line: #DED2DA; --titlebar-border: #E3D7DF; --checkbox-border: #C2B2BC;
-  --primary: #B0457C; --on-primary: #FFFFFF; --accent: #B0457C; --accent-soft: #F5DBE8;
-  --accent-green: #22A06B; --star: #22A06B; --danger: #A3382F; --danger-soft: #ECD7DC;
-  --neu-dark: #D7C6D0; --neu-light: #FFFFFF;
+/* 松绿 */
+html[data-accent="green"] {
+  --accent: #2A6550;
+  --accent-hover: #235443;
+  --on-accent: #FFFFFF;
+  --accent-soft: rgba(42, 101, 80, .10);
 }
 
-/* ============ 深色 ============ */
-html[data-theme="dark"] {
-  --main-bg: #2A2F3A; --sidebar-bg: #2A2F3A; --titlebar-bg: #2A2F3A; --detail-bg: #2A2F3A;
-  --card: #2A2F3A; --card-hover: #303644; --input-bg: #262B35; --soft: #333A47;
-  --nav-hover: #333A47; --nav-active: #2F394F;
-  --text: #E7EBF3; --text-sub: #A3ACBC; --line: #3A4150; --titlebar-border: #3A4150; --checkbox-border: #6B7587;
-  --primary: #8FA4F6; --on-primary: #121A2E; --accent: #8FA4F6; --accent-soft: #33406A;
-  --accent-green: #35C08A; --star: #35C08A; --danger: #EE8194; --danger-soft: #3C2A2F;
-  --neu-dark: #1E222B; --neu-light: #363D4B;
+/* 绛红 */
+html[data-accent="red"] {
+  --accent: #9B3A4C;
+  --accent-hover: #853142;
+  --on-accent: #FFFFFF;
+  --accent-soft: rgba(155, 58, 76, .10);
+}
+
+/* 赭橙 */
+html[data-accent="orange"] {
+  --accent: #8A4C14;
+  --accent-hover: #754010;
+  --on-accent: #FFFFFF;
+  --accent-soft: rgba(138, 76, 20, .10);
+}
+
+/* 梅紫 */
+html[data-accent="purple"] {
+  --accent: #6A4E93;
+  --accent-hover: #5A417E;
+  --on-accent: #FFFFFF;
+  --accent-soft: rgba(106, 78, 147, .10);
+}
+
+/* ============================================================
+   强调色（墨色）· 深色变体（paper / frost 不匹配，night / dusk 生效）
+   ============================================================ */
+
+/* 墨蓝（深色默认） */
+html[data-mode="dark"], html[data-mode="dark"][data-accent="blue"] {
+  --accent: #93B9E6;
+  --accent-hover: #A6C6EC;
+  --on-accent: #0E1A28;
+  --accent-soft: rgba(147, 185, 230, .14);
+}
+
+/* 松绿（深色） */
+html[data-mode="dark"][data-accent="green"] {
+  --accent: #8FCBAD;
+  --accent-hover: #A3D6BC;
+  --on-accent: #0B1F18;
+  --accent-soft: rgba(143, 203, 173, .14);
+}
+
+/* 绛红（深色） */
+html[data-mode="dark"][data-accent="red"] {
+  --accent: #E69AA8;
+  --accent-hover: #EEAFBB;
+  --on-accent: #2A1016;
+  --accent-soft: rgba(230, 154, 168, .14);
+}
+
+/* 赭橙（深色） */
+html[data-mode="dark"][data-accent="orange"] {
+  --accent: #E3AA6C;
+  --accent-hover: #EBB982;
+  --on-accent: #26170A;
+  --accent-soft: rgba(227, 170, 108, .14);
+}
+
+/* 梅紫（深色） */
+html[data-mode="dark"][data-accent="purple"] {
+  --accent: #C3A9E8;
+  --accent-hover: #D0BBEE;
+  --on-accent: #1A1326;
+  --accent-soft: rgba(195, 169, 232, .14);
+}
+
+/* ============================================================
+   字号三档：sm / md / lg
+   --fs-14 计算比例为 13 : 14 : 16；小字最小保持 12px 可读
+   ============================================================ */
+
+html[data-font="sm"] {
+  --fs-24: 22px;
+  --fs-20: 18px;
+  --fs-17: 16px;
+  --fs-14: 13px;
+  --fs-13: 12px;
+  --fs-12: 12px;
+}
+
+html[data-font="md"] {
+  --fs-24: 24px;
+  --fs-20: 20px;
+  --fs-17: 17px;
+  --fs-14: 14px;
+  --fs-13: 13px;
+  --fs-12: 12px;
+}
+
+html[data-font="lg"] {
+  --fs-24: 27px;
+  --fs-20: 23px;
+  --fs-17: 19px;
+  --fs-14: 16px;
+  --fs-13: 15px;
+  --fs-12: 14px;
 }
