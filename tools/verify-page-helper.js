@@ -77,6 +77,7 @@ window.__V = {
     st.tasks = [];
     if (Array.isArray(opts.tasks)) st.tasks = opts.tasks;
     if (Array.isArray(opts.lists)) st.lists = opts.lists;
+    st.trash = Array.isArray(opts.trash) ? opts.trash : [];
     if (opts.settings) st.settings = Object.assign(deepClone(DEFAULT_SETTINGS), opts.settings);
     state = st;
     view = opts.view || 'upcoming';

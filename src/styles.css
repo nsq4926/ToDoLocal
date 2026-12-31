@@ -93,7 +93,7 @@ img { max-width: 100%; }
 
 /* 小标签 / 分节标题字 */
 .eyebrow {
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -157,7 +157,7 @@ img { max-width: 100%; }
 }
 .tb-caption {
   padding-left: 14px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 1.4;
   letter-spacing: .02em;
   color: var(--ink-3);
@@ -290,7 +290,7 @@ img { max-width: 100%; }
 .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-count, .list-count {
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 400;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
@@ -316,7 +316,7 @@ img { max-width: 100%; }
   height: 32px;
   margin-top: 4px;
   padding: 0 12px 0 20px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -552,11 +552,11 @@ img { max-width: 100%; }
   border-radius: var(--r-md);
   background: var(--sheet);
 }
-.sp-head { padding: 4px 2px 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; color: var(--ink-3); }
+.sp-head { padding: 4px 2px 8px; font-size: var(--fs-12); font-weight: 600; letter-spacing: .08em; color: var(--ink-3); }
 .sp-item { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 6px; border-radius: var(--r-sm); font-size: var(--fs-13); color: var(--ink); }
 .sp-item:hover { background: var(--hover); }
 .sp-item .sp-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-add { min-height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--accent); font-size: 12px; }
+.sp-add { min-height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--accent); font-size: var(--fs-12); }
 .sp-add:hover { background: var(--accent-soft); }
 
 /* 快速添加：写在一条底线上 */
@@ -628,7 +628,7 @@ img { max-width: 100%; }
   border-radius: var(--r-sm);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .02em;
   line-height: 1;
@@ -654,14 +654,14 @@ img { max-width: 100%; }
 }
 .ao-title {
   margin-bottom: 10px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
   color: var(--ink-3);
 }
 .ao-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.ao-lbl { font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.ao-lbl { font-size: var(--fs-12); color: var(--ink-2); white-space: nowrap; }
 .ao-num, .ao-time, .ao-input {
   height: 30px;
   border: 1px solid var(--line-strong);
@@ -690,7 +690,7 @@ img { max-width: 100%; }
   cursor: default;
 }
 .de-allday { flex: none; }
-.ao-hint { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.ao-hint { margin-top: 8px; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-3); }
 .ao-chip {
   display: inline-flex;
   align-items: center;
@@ -703,7 +703,7 @@ img { max-width: 100%; }
   border-radius: var(--r-sm);
   background: var(--raised);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: .02em;
   line-height: 1;
   white-space: nowrap;
@@ -900,7 +900,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
   min-width: 0;
   max-width: 100%;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 16px;
   letter-spacing: .01em;
   color: var(--ink-2);
@@ -916,7 +916,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 16px;
   letter-spacing: .01em;
   white-space: nowrap;
@@ -1261,7 +1261,7 @@ button.ts-part:hover, .ts-part:hover, .ts-due:hover, .ts-remind:hover, .ts-ws:ho
   border-radius: 0;
   background: transparent;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -1270,7 +1270,7 @@ button.ts-part:hover, .ts-part:hover, .ts-due:hover, .ts-remind:hover, .ts-ws:ho
 .sec-head:not(:first-child) { margin-top: 8px; }
 .sec-head.is-danger { color: var(--danger); }
 .sec-line { flex: 1; height: 1px; min-width: 12px; background: var(--line); }
-.sec-count { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.sec-count { font-size: var(--fs-12); font-weight: 500; letter-spacing: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 button.sec-head { border-radius: var(--r-md); cursor: pointer; transition: background-color var(--dur-1); }
 button.sec-head:hover { background: var(--hover); }
 .sec-chev { width: 12px; height: 12px; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
@@ -1290,7 +1290,7 @@ button.sec-head:hover { background: var(--hover); }
   border-radius: var(--r-md);
   background: transparent;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -1300,7 +1300,7 @@ button.sec-head:hover { background: var(--hover); }
 }
 .completed-head:hover { background: var(--hover); }
 .completed-head .ic { width: 12px; height: 12px; color: var(--ink-3); transition: transform var(--dur-2) var(--ease-out); }
-.completed-count { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.completed-count { font-size: var(--fs-12); font-weight: 500; letter-spacing: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .completed-section .task-list, .completed-section .list { margin: 0; }
 .done { margin-top: 8px; }
 .done-list .task-item:first-child, .done-list .row:first-child { border-top: 0; }
@@ -1400,7 +1400,7 @@ button.sec-head:hover { background: var(--hover); }
   gap: 12px;
   min-height: 40px;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: .01em;
   color: var(--ink-3);
 }
@@ -1415,7 +1415,7 @@ button.sec-head:hover { background: var(--hover); }
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: .01em;
   line-height: 1;
   white-space: nowrap;
@@ -1454,7 +1454,7 @@ button.sec-head:hover { background: var(--hover); }
 .btn.ghost:hover, .btn-ghost:hover { background: var(--hover); color: var(--ink); }
 .btn.danger, .btn-danger { background: var(--danger); color: var(--on-danger); border-color: transparent; }
 .btn.danger:hover, .btn-danger:hover { background: var(--danger-hover); }
-.btn-sm { height: 28px; min-height: 28px; padding: 0 10px; font-size: 12px; }
+.btn-sm { height: 28px; min-height: 28px; padding: 0 10px; font-size: var(--fs-12); }
 
 .link-btn {
   display: inline-flex;
@@ -1467,7 +1467,7 @@ button.sec-head:hover { background: var(--hover); }
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: .02em;
   line-height: 1;
   white-space: nowrap;
@@ -1544,7 +1544,7 @@ button.sec-head:hover { background: var(--hover); }
   border-radius: var(--r-pill);
   background: var(--hover);
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: .02em;
   line-height: 1;
   white-space: nowrap;
@@ -1564,7 +1564,7 @@ button.sec-head:hover { background: var(--hover); }
   border-radius: var(--r-sm);
   background: var(--raised);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: .02em;
   line-height: 1;
   white-space: nowrap;
@@ -1592,9 +1592,9 @@ button.sec-head:hover { background: var(--hover); }
 .inp-tiny { width: 40px; height: 28px; padding: 0; text-align: center; }
 textarea.inp { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertical; }
 .fld { display: flex; flex-direction: column; gap: 6px; }
-.fld-label { font-size: 12px; font-weight: 500; letter-spacing: .02em; color: var(--ink-2); }
-.fld-hint { font-size: 12px; line-height: 1.5; color: var(--ink-3); }
-.fld-error { display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1.5; color: var(--danger); }
+.fld-label { font-size: var(--fs-12); font-weight: 500; letter-spacing: .02em; color: var(--ink-2); }
+.fld-hint { font-size: var(--fs-12); line-height: 1.5; color: var(--ink-3); }
+.fld-error { display: flex; align-items: center; gap: 4px; font-size: var(--fs-12); line-height: 1.5; color: var(--danger); }
 
 /* ============================ 详情面板 ============================ */
 
@@ -1648,7 +1648,7 @@ textarea.inp { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertic
   height: 48px;
   padding: 0 12px 0 24px;
 }
-.dt-label { font-size: 12px; font-weight: 600; letter-spacing: .08em; line-height: 1.4; color: var(--ink-3); }
+.dt-label { font-size: var(--fs-12); font-weight: 600; letter-spacing: .08em; line-height: 1.4; color: var(--ink-3); }
 .detail-top .icon-btn, .dt-head .ib { width: 28px; height: 28px; color: var(--ink-2); }
 
 .detail-scroll, .dt-scroll {
@@ -1763,7 +1763,7 @@ textarea.inp { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertic
   gap: 8px;
   margin: 0;
   padding: 12px 0 6px !important;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -1809,7 +1809,7 @@ textarea.inp { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertic
 }
 .dt-sec-toggle:hover { background: var(--hover); }
 .dt-sec-toggle[aria-expanded="true"] .sec-chev { transform: rotate(90deg); }
-.dt-sec-count { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.dt-sec-count { font-size: var(--fs-12); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 
 /* 备注 */
 .d-note, .dt-note {
@@ -1865,7 +1865,7 @@ textarea.inp { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertic
 .ws-item:hover { background: var(--hover); }
 .ws-item .ws-ico { display: inline-grid; place-items: center; color: var(--ink-2); flex: none; }
 .ws-item .ws-name { flex: 0 1 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-item .ws-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
+.ws-item .ws-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); color: var(--ink-3); }
 .ws-del {
   width: 24px;
   height: 24px;
@@ -1886,7 +1886,7 @@ textarea.inp { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertic
 .ws-del:hover { background: var(--danger-soft); color: var(--danger); opacity: 1; }
 .ws-empty { padding: 12px 2px; border-bottom: 1px solid var(--line); color: var(--ink-3); white-space: pre-line; }
 .ws-actions, .file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0; }
-.ws-tip { font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.ws-tip { font-size: var(--fs-12); line-height: 1.5; color: var(--ink-3); }
 
 /* 方向 A 文件行（兼容） */
 .file {
@@ -1916,7 +1916,7 @@ textarea.inp { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertic
 }
 .file-open:hover .file-name { text-decoration: underline; }
 .file-name { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-3); }
+.file-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); color: var(--ink-3); }
 .file .ib { margin-left: auto; }
 
 /* 详情底部 */
@@ -1929,7 +1929,7 @@ textarea.inp { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertic
   min-height: 44px;
   padding: 0 12px 0 24px;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--ink-3);
 }
 .d-delete {
@@ -1966,7 +1966,7 @@ textarea.inp { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertic
   row-gap: 2px;
   min-width: 0;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 16px;
   letter-spacing: .01em;
   color: var(--ink-2);
@@ -1997,7 +1997,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--accent-soft) 70%, var(--bg));
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .04em;
   pointer-events: none;
@@ -2055,7 +2055,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
   align-items: center;
   min-height: 30px;
   padding: 6px 10px 2px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -2171,7 +2171,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
   justify-content: space-between;
   gap: 8px;
   padding: 0 0 8px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -2183,12 +2183,12 @@ button.meta.is-overdue .ic { color: var(--danger); }
   min-height: 24px;
   padding: 0 6px;
   margin: -2px -4px -2px 0;
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: 0;
 }
 .remind-quick, .ao-quick { margin-bottom: 8px; }
 .ed-row, .ed-remind-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 0; font-size: var(--fs-13); color: var(--ink-2); }
-.ed-lbl { font-size: 12px; color: var(--ink-2); white-space: nowrap; flex: none; }
+.ed-lbl { font-size: var(--fs-12); color: var(--ink-2); white-space: nowrap; flex: none; }
 .ed-num { width: 58px; }
 .ed-time { height: 30px; padding: 0 8px; }
 .ed-date { width: 100%; height: 30px; padding: 0 8px; }
@@ -2202,12 +2202,12 @@ button.meta.is-overdue .ic { color: var(--danger); }
   border-radius: var(--r-sm);
   background: var(--raised);
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--fs-17);
   line-height: 1;
   transition: background-color var(--dur-1), border-color var(--dur-1);
 }
 .ed-step:hover { background: var(--hover); border-color: var(--control); }
-.ed-hint { font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.ed-hint { font-size: var(--fs-12); line-height: 1.5; color: var(--ink-3); }
 .ed-chips, .de-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 
 /* 日期 / 提醒编辑器内部（自绘日历 + 时分） */
@@ -2230,8 +2230,8 @@ button.meta.is-overdue .ic { color: var(--danger); }
 .de-datebtn:hover { background: var(--hover); border-color: var(--control); }
 .de-datebtn.on { color: var(--accent); border-color: var(--accent); }
 .de-datebtn .ic { color: var(--accent); }
-.de-caret { font-size: 12px; color: var(--ink-3); }
-.de-lbl { font-size: 12px; color: var(--ink-2); white-space: nowrap; flex: none; }
+.de-caret { font-size: var(--fs-12); color: var(--ink-3); }
+.de-lbl { font-size: var(--fs-12); color: var(--ink-2); white-space: nowrap; flex: none; }
 .de-colon { min-width: 6px; text-align: center; color: var(--ink-3); transform: translateY(-1px); }
 .de-tnum {
   width: 48px;
@@ -2256,7 +2256,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
 .de-num { width: 58px; }
 .de-sel { height: 30px; min-width: 56px; padding: 0 26px 0 8px; font-size: var(--fs-13); }
 .de-time { display: flex; align-items: center; gap: 6px; }
-.de-hint { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.de-hint { margin-top: 8px; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-3); }
 .de-clear {
   min-height: 26px;
   height: 26px;
@@ -2265,7 +2265,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-12);
   transition: background-color var(--dur-1);
 }
 .de-clear:hover { background: var(--danger-soft); }
@@ -2292,12 +2292,12 @@ button.meta.is-overdue .ic { color: var(--danger); }
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: var(--fs-14);
   transition: background-color var(--dur-1), color var(--dur-1);
 }
 .de-cal-nav:hover, .cal-nav:hover { background: var(--hover); color: var(--ink); }
 .de-cal-week, .de-cal-days, .cal-week, .cal-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
-.de-cal-week span, .cal-week span { padding-bottom: 2px; text-align: center; font-size: 12px; line-height: 24px; color: var(--ink-3); }
+.de-cal-week span, .cal-week span { padding-bottom: 2px; text-align: center; font-size: var(--fs-12); line-height: 24px; color: var(--ink-3); }
 .de-cal-days, .cal-days { grid-auto-rows: 32px; justify-items: center; align-items: center; }
 .de-cal-day, .cal-d {
   width: 28px;
@@ -2309,7 +2309,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
   border-radius: 50%;
   background: transparent;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 1;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -2327,7 +2327,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
 .pk-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: var(--fs-13); font-weight: 600; color: var(--ink); }
 .pk-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .pk-time { display: flex; align-items: center; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs-13); color: var(--ink-2); }
-.pk-hint { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.pk-hint { margin-top: 8px; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-3); }
 .de-chip {
   display: inline-flex;
   align-items: center;
@@ -2339,7 +2339,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
   border-radius: var(--r-sm);
   background: var(--raised);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 1;
   white-space: nowrap;
   transition: background-color var(--dur-1), border-color var(--dur-1), color var(--dur-1);
@@ -2475,7 +2475,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
 .st-group:first-child { padding-top: 8px; border-top: 0; }
 .st-title {
   margin-bottom: 10px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -2493,12 +2493,12 @@ button.meta.is-overdue .ic { color: var(--danger); }
 .st-row-between { justify-content: space-between; }
 .st-row > span:first-child { color: var(--ink); }
 .st-row > span:last-child { color: var(--ink-2); }
-.st-hint { margin-top: 6px; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.st-hint { margin-top: 6px; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-3); }
 .st-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .st-about { font-size: var(--fs-13); line-height: 1.7; color: var(--ink-2); }
 .st-about a { color: var(--accent); }
 .st-about b { color: var(--ink); font-weight: 600; }
-.st-ver { margin-bottom: 8px; font-size: 12px; letter-spacing: .02em; color: var(--ink-3); }
+.st-ver { margin-bottom: 8px; font-size: var(--fs-12); letter-spacing: .02em; color: var(--ink-3); }
 .st-num { width: 64px; text-align: center; }
 .st-select { padding: 0 26px 0 8px; min-width: 72px; }
 .st-time { height: 32px; }
@@ -2521,7 +2521,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 500;
   letter-spacing: .02em;
   line-height: 1;
@@ -2546,7 +2546,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
   border-radius: var(--r-pill);
   background: var(--raised);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: .02em;
   line-height: 1;
   white-space: nowrap;
@@ -2579,7 +2579,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
   border-radius: var(--r-md);
   background: var(--raised);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-12);
   cursor: pointer;
   transition: border-color var(--dur-1), box-shadow var(--dur-1), background-color var(--dur-1);
 }
@@ -2617,7 +2617,7 @@ button.meta.is-overdue .ic { color: var(--danger); }
 .backup-list .icon-btn, .backup-list .ib { width: 28px; height: 28px; margin-left: auto; }
 .backup-list small, .backup-list .backup-meta, .backup-list time {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -2654,12 +2654,12 @@ button.meta.is-overdue .ic { color: var(--danger); }
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-12);
   cursor: pointer;
   transition: background-color var(--dur-1);
 }
 .missed-list button:hover { background: var(--accent-soft); }
-.missed-list time, .missed-list .missed-time { margin-left: auto; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.missed-list time, .missed-list .missed-time { margin-left: auto; font-size: var(--fs-12); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .trash-item {
   display: flex;
@@ -2676,9 +2676,9 @@ button.meta.is-overdue .ic { color: var(--danger); }
 .trash-item > .checkbox { margin-top: 0; }
 .trash-item .task-body, .trash-item .trash-body { flex: 1; min-width: 0; }
 .trash-item .trash-title, .trash-item .task-title { font-size: var(--fs-14); line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
-.trash-item .trash-meta, .trash-item .task-sub { font-size: 12px; color: var(--ink-3); }
+.trash-item .trash-meta, .trash-item .task-sub { font-size: var(--fs-12); color: var(--ink-3); }
 .trash-item .trash-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.trash-item .trash-actions .btn { height: 28px; min-height: 28px; padding: 0 10px; font-size: 12px; }
+.trash-item .trash-actions .btn { height: 28px; min-height: 28px; padding: 0 10px; font-size: var(--fs-12); }
 .trash-item .icon-btn, .trash-item .ib { width: 28px; height: 28px; }
 
 /* ============================ Toast ============================ */
@@ -2764,7 +2764,7 @@ body.mini-mode .toast { bottom: 52px; }
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--sheet);
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 1.5;
   color: var(--ink-2);
 }
@@ -2799,7 +2799,7 @@ body.mini-mode .toast { bottom: 52px; }
   border-radius: var(--r-pill);
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: .02em;
   line-height: 1;
   white-space: nowrap;
@@ -2849,7 +2849,7 @@ body.mini-mode .toast { bottom: 52px; }
   font-size: var(--fs-13);
 }
 .bulk-bar .bulk-count { color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.bulk-bar .btn { height: 28px; min-height: 28px; padding: 0 10px; font-size: 12px; }
+.bulk-bar .btn { height: 28px; min-height: 28px; padding: 0 10px; font-size: var(--fs-12); }
 .bulk-bar .icon-btn, .bulk-bar .ib { width: 28px; height: 28px; }
 
 /* 搜索过滤胶囊 */
@@ -2865,7 +2865,7 @@ body.mini-mode .toast { bottom: 52px; }
   border-radius: var(--r-pill);
   background: var(--raised);
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: .02em;
   line-height: 1;
   white-space: nowrap;
@@ -2946,7 +2946,7 @@ body.mini-mode .toast { bottom: 52px; }
 .cmd-item .ic { color: var(--ink-2); flex: none; }
 .cmd-item .cmd-hint, .cmd-item kbd, .cmd-item .cmd-shortcut {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -2981,7 +2981,7 @@ body.mini-mode .toast { bottom: 52px; }
   flex: 1;
   min-width: 0;
   padding-left: 8px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   letter-spacing: .02em;
   line-height: 1.4;
   color: var(--ink-3);
@@ -3061,7 +3061,7 @@ body.mini-mode .toast { bottom: 52px; }
   overflow-wrap: anywhere;
 }
 .mini-head-title .ic, .mini-title .ic { width: 20px; height: 20px; color: var(--ink-2); }
-.mini-head-sub, .mini-sub { margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+.mini-head-sub, .mini-sub { margin-top: 2px; font-size: var(--fs-12); line-height: 1.5; color: var(--ink-2); }
 .mini-head-sub mark, .mini-sub mark { background: none; color: var(--ink); font-weight: 600; }
 
 /* 迷你添加行 */
@@ -3118,7 +3118,7 @@ body.mini-mode .toast { bottom: 52px; }
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -3181,7 +3181,7 @@ body.mini-mode .toast { bottom: 52px; }
   column-gap: 10px;
   row-gap: 0;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 16px;
   color: var(--ink-2);
 }
@@ -3195,7 +3195,7 @@ body.mini-mode .toast { bottom: 52px; }
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 1;
   white-space: nowrap;
   transition: background-color var(--dur-1), color var(--dur-1);
@@ -3215,7 +3215,7 @@ button.mini-ts-due:hover, button.mini-ts-remind:hover, button.mini-ts-steps:hove
   padding-top: 6px;
   border-top: 1px solid var(--line);
 }
-.mini-task-step { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: 12px; line-height: 18px; color: var(--ink-2); }
+.mini-task-step { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: var(--fs-12); line-height: 18px; color: var(--ink-2); }
 .mini-task-step .checkbox { width: 24px; height: 24px; min-width: 24px; margin-top: 0; }
 .mini-task-step.done > span, .mini-task-step.done .mini-task-step-text {
   color: var(--ink-3);
@@ -3237,7 +3237,7 @@ button.mini-ts-due:hover, button.mini-ts-remind:hover, button.mini-ts-steps:hove
   border-radius: 0;
   background: transparent;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -3247,7 +3247,7 @@ button.mini-ts-due:hover, button.mini-ts-remind:hover, button.mini-ts-steps:hove
 }
 .mini-completed-head:hover { background: var(--hover); }
 .mini-completed-head .ic { width: 12px; height: 12px; color: var(--ink-3); }
-.mini-completed-count { margin-left: auto; font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.mini-completed-count { margin-left: auto; font-size: var(--fs-12); font-weight: 500; letter-spacing: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .mini-completed-list { display: flex; flex-direction: column; margin: 0; padding: 0; }
 .mini-completed-list:empty { display: none; }
 
@@ -3261,10 +3261,10 @@ button.mini-ts-due:hover, button.mini-ts-remind:hover, button.mini-ts-steps:hove
   margin: auto -16px 0;
   padding: 0 16px;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--ink-3);
 }
-.mini-foot .footer-link, .mini-eye { min-height: 26px; padding: 0 6px; font-size: 12px; }
+.mini-foot .footer-link, .mini-eye { min-height: 26px; padding: 0 6px; font-size: var(--fs-12); }
 
 /* 迷你空态 */
 .mini-empty { padding: 40px 12px; text-align: center; font-size: var(--fs-13); line-height: 1.7; color: var(--ink-2); }
@@ -3321,7 +3321,7 @@ button.mini-ts-due:hover, button.mini-ts-remind:hover, button.mini-ts-steps:hove
 .mini-d-row .ws-del { margin-left: auto; }
 .mini-d-label {
   padding: 10px 0 4px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -3338,7 +3338,7 @@ button.mini-ts-due:hover, button.mini-ts-remind:hover, button.mini-ts-steps:hove
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-3);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 600;
   letter-spacing: .08em;
   line-height: 1.4;
@@ -3399,7 +3399,7 @@ button.mini-ts-due:hover, button.mini-ts-remind:hover, button.mini-ts-steps:hove
   justify-content: space-between;
   gap: 12px;
   padding: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--ink-3);
 }
 .mini-d-delete {
@@ -3409,7 +3409,7 @@ button.mini-ts-due:hover, button.mini-ts-remind:hover, button.mini-ts-steps:hove
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-12);
   cursor: pointer;
   transition: background-color var(--dur-1);
 }
@@ -3479,7 +3479,7 @@ html[data-mode="dark"] { color-scheme: dark; }
 }
 .detail-save {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3491,7 +3491,7 @@ html[data-mode="dark"] { color-scheme: dark; }
   min-height: 24px;
   padding: 0 4px;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-12);
 }
 .main-inner > .bulk-bar { flex: none; margin: 4px 0 8px; }
 .empty-actions {
@@ -3529,11 +3529,11 @@ html[data-mode="dark"] { color-scheme: dark; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.backup-list .backup-row .btn { height: 26px; min-height: 26px; padding: 0 10px; font-size: 12px; }
+.backup-list .backup-row .btn { height: 26px; min-height: 26px; padding: 0 10px; font-size: var(--fs-12); }
 .backup-list .backup-empty { color: var(--ink-3); }
 .cmd-item .cmd-kind {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--fs-12);
   color: var(--ink-3);
   white-space: nowrap;
 }
@@ -3549,3 +3549,28 @@ html[data-mode="dark"] { color-scheme: dark; }
 }
 
 .cmd-item .cmd-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ============================ v2.0 回收站 / 设置补充 ============================ */
+.sidebar-foot { display: flex; flex-direction: column; gap: 2px; }
+.trash-btn { min-width: 0; }
+.trash-btn .ic { color: var(--ink-3); flex: none; }
+.trash-btn .trash-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trash-btn .trash-count { font-size: var(--fs-12); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trash-btn:hover .ic { color: var(--ink); }
+.trash-btn.active, .trash-btn.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.trash-btn.active .ic, .trash-btn.is-active .ic, .trash-btn.active .trash-count, .trash-btn.is-active .trash-count { color: var(--accent); }
+.app-shell.collapsed .trash-btn { justify-content: center; gap: 0; padding: 0; font-size: 0; }
+.app-shell.collapsed .trash-btn .ic { width: 18px; height: 18px; }
+.app-shell.collapsed .trash-label, .app-shell.collapsed .trash-count { display: none; }
+.app-shell.collapsed .trash-btn.active, .app-shell.collapsed .trash-btn.is-active {
+  background: transparent; border-radius: 0; box-shadow: inset 2px 0 0 var(--accent); color: var(--accent);
+}
+.trash-item .trash-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; flex: none; color: var(--ink-3); }
+.trash-item .trash-delete { color: var(--danger); }
+.trash-item .trash-delete:hover { background: var(--danger-soft); color: var(--danger-hover); }
+.trash-item .trash-meta { margin-top: 2px; overflow-wrap: anywhere; }
+.trash-item .trash-actions { flex: none; }
+.de-repeat-rule { margin-top: 8px; }
+.ao-repeat-rule { margin-top: 8px; }
+.de-repeat-rule .de-num, .de-repeat-rule .de-sel,
+.ao-repeat-rule .ao-num, .ao-repeat-rule .ao-time { border-color: var(--control); }

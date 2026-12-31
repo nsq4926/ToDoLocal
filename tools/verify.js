@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const zlib = require('zlib');
 const cp = require('child_process');
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 
 const tmpData = path.join(os.tmpdir(), 'todo-verify-' + Date.now());
 app.setPath('userData', tmpData);
@@ -23,6 +23,11 @@ dialog.showSaveDialog = async (...args) => saveDialogImpl(...args);
 dialog.showOpenDialog = async (...args) => openDialogImpl(...args);
 
 require('../src/main.js');
+
+const trayUpdates = [];
+ipcMain.on('tray:update', (_event, payload) => {
+  try { trayUpdates.push({ at: Date.now(), payload: JSON.parse(JSON.stringify(payload)) }); } catch (_) { /* 忽略 */ }
+});
 
 const results = [];
 const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail });
@@ -1655,6 +1660,18 @@ async function run() {
     await runV15({ wc, step, check, evalPage, wait, fs, path, dataDir, dataFile, outDir });
   } catch (err) {
     check('v1.5 验证脚本异常', false, String((err && err.stack) || err));
+  }
+
+  /* ---------- 9. v2.0 验收用例 ---------- */
+  try {
+    const runV20 = require('./verify-v20');
+    await runV20({
+      wc, step, check, evalPage, wait, fs, path, os, cp,
+      dataDir, dataFile, tmpData, outDir, trayUpdates,
+      setOpenDialog: (fn) => { openDialogImpl = fn; },
+    });
+  } catch (err) {
+    check('v2.0 验证脚本异常', false, String((err && err.stack) || err));
   }
 
   await wait(400);

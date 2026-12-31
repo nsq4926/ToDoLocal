@@ -179,6 +179,14 @@ const UI_REPEATS = [
   { id: 'yearly', label: '每年' },
   { id: 'custom', label: '自定义' },
 ];
+const REPEAT_RULE_UNITS = [
+  { id: 'day', label: '天' },
+  { id: 'week', label: '周' },
+  { id: 'month', label: '月' },
+  { id: 'year', label: '年' },
+];
+const TRASH_RETENTION_DAYS = 30;
+const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 86400000;
 const SORTS = [
   ['manual', '我的顺序'],
   ['importance', '重要性'],
@@ -274,6 +282,8 @@ let miniCalOpen = false;
 let completedOpen = false;
 let addOpts = emptyAddOpts();
 let miniAddOpts = emptyAddOpts();
+let systemTheme = 'light';
+let lastAppliedBgMode = '';
 let listEditor = null;
 let saveTimer = null;
 let saveQueued = false;
@@ -325,7 +335,7 @@ let addRemindView = null;
 let addRemind = { date: null, h: null, m: null };
 
 function emptyAddOpts() {
-  return { due: null, dueTime: null, allDay: false, remindOffsetMin: null, remindAt: null, repeat: 'none' };
+  return { due: null, dueTime: null, allDay: false, remindOffsetMin: null, remindAt: null, repeat: 'none', repeatRule: { interval: 1, unit: 'day' } };
 }
 function resetAddOpts() { addOpts = emptyAddOpts(); addOptsView = null; addOptsCalOpen = false; parseDisabledKinds = new Set(); }
 function resetMiniAddOpts() { miniAddOpts = emptyAddOpts(); miniView = null; miniCalOpen = false; miniRemindCalOpen = false; miniRemindView = null; parseDisabledKinds = new Set(); }
@@ -353,6 +363,7 @@ function defaultState() {
       mkTask('点击任务可添加步骤、提醒、截止日期和备注', { order: 2, createdAt: now + 2 }),
       mkTask('今天已完成的示例任务', { completed: true, completedAt: now - 3600000, order: 3, createdAt: now - 7200000 }),
     ],
+    trash: [],
   };
 }
 function deepClone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -471,8 +482,77 @@ function normalizeSettings(raw) {
   return st;
 }
 
-function normalize(raw) {
+function deletedAtMs(entry) {
+  if (!entry || typeof entry !== 'object') return 0;
+  const v = entry.deletedAt;
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string') {
+    const t = new Date(v).getTime();
+    if (Number.isFinite(t)) return t;
+  }
+  return 0;
+}
+
+/* 回收站条目净化：task / list / snapshot。
+   用现有 normalize 校验字段，但通过 skipTrash 避免递归净化同名 trash 字段（深度另有上限）。 */
+function normalizeTrashEntries(rawTrash, baseLists, depth) {
+  if (!Array.isArray(rawTrash)) return [];
+  const d = typeof depth === 'number' ? depth : 0;
+  const base = Array.isArray(baseLists) ? baseLists : [];
+  const out = [];
+  const usedIds = new Set();
+  for (const re of rawTrash) {
+    if (!re || typeof re !== 'object' || Array.isArray(re)) continue;
+    const kind = re.kind === 'task' || re.kind === 'list' || re.kind === 'snapshot' ? re.kind : null;
+    if (!kind) continue;
+    let id = cleanId(re.id);
+    if (!id || usedIds.has(id)) {
+      do { id = 't_' + uid(); } while (usedIds.has(id));
+    }
+    usedIds.add(id);
+    const deletedAt = cleanIso(re.deletedAt);
+    if (!deletedAt) continue;
+    if (kind === 'task') {
+      const rawData = re.data;
+      if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) continue;
+      const rawListId = cleanId(rawData.listId);
+      const listsCtx = base.slice();
+      if (rawListId && !listsCtx.some((l) => l.id === rawListId)) {
+        listsCtx.push({ id: rawListId, name: '任务', color: LIST_COLORS[0], builtin: false });
+      }
+      const norm = normalize({ tasks: [rawData], lists: listsCtx }, { skipTrash: true });
+      if (!norm || !norm.tasks.length) continue;
+      const originListId = cleanId(re.originListId) || rawListId || norm.tasks[0].listId || null;
+      out.push({ id, kind: 'task', data: norm.tasks[0], deletedAt, originListId });
+    } else if (kind === 'list') {
+      const rawData = re.data;
+      if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) continue;
+      const rawTasks = Array.isArray(re.tasks) ? re.tasks : [];
+      const norm = normalize({ tasks: rawTasks, lists: [rawData] }, { skipTrash: true });
+      if (!norm || !norm.lists.length) continue;
+      out.push({ id, kind: 'list', data: norm.lists[0], tasks: norm.tasks, deletedAt, originListId: null });
+    } else {
+      const rawData = re.data;
+      if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData) || !Array.isArray(rawData.tasks)) continue;
+      const norm = normalize({ tasks: rawData.tasks, lists: rawData.lists, settings: rawData.settings }, { skipTrash: true });
+      if (!norm) continue;
+      if (d < 3 && Array.isArray(rawData.trash)) norm.trash = normalizeTrashEntries(rawData.trash, norm.lists, d + 1);
+      out.push({
+        id,
+        kind: 'snapshot',
+        label: cleanTitle(re.label, 80, '导入前数据'),
+        data: norm,
+        deletedAt,
+        originListId: null,
+      });
+    }
+  }
+  return out;
+}
+
+function normalize(raw, opts) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(raw.tasks)) return null;
+  const skipTrash = !!(opts && opts.skipTrash);
   const settings = normalizeSettings(raw.settings);
   const rawLists = Array.isArray(raw.lists) ? raw.lists : [];
   const lists = [];
@@ -557,23 +637,43 @@ function normalize(raw) {
     t.id = id;
     tasks.push(t);
   }
-  return { version: 1, settings, lists, tasks };
+  const trash = skipTrash ? [] : normalizeTrashEntries(raw.trash, lists, 0);
+  return { version: 1, settings, lists, tasks, trash };
 }
 
 /* ============================ 主题 / 侧栏折叠 ============================ */
 function effectiveThemeOption() {
   const id = state && state.settings ? state.settings.theme : 'paper';
-  return THEME_OPTIONS.find((t) => t.id === id) || THEME_OPTIONS[0];
+  let th = THEME_OPTIONS.find((t) => t.id === id) || THEME_OPTIONS[0];
+  const mode = state && state.settings ? state.settings.themeMode : 'fixed';
+  if (mode === 'system') {
+    const map = systemTheme === 'dark'
+      ? { paper: 'night', frost: 'dusk', night: 'night', dusk: 'dusk' }
+      : { paper: 'paper', frost: 'frost', night: 'paper', dusk: 'frost' };
+    const target = map[th.id] || th.id;
+    th = THEME_OPTIONS.find((t) => t.id === target) || th;
+  }
+  return th;
 }
 function applyTheme() {
   const html = document.documentElement;
   const th = effectiveThemeOption();
   const accentId = state && state.settings ? state.settings.accent : 'blue';
   const acc = ACCENT_OPTIONS.find((a) => a.id === accentId) || ACCENT_OPTIONS[0];
+  const mode = th.dark ? 'dark' : 'light';
   html.dataset.theme = th.id;
   html.dataset.accent = acc.id;
-  html.dataset.mode = th.dark ? 'dark' : 'light';
+  html.dataset.mode = mode;
   html.dataset.font = (state && state.settings && state.settings.fontScale) || 'md';
+  if (mode !== lastAppliedBgMode) {
+    lastAppliedBgMode = mode;
+    try {
+      if (typeof API.setWinConfig === 'function') {
+        const p = API.setWinConfig({ backgroundColor: mode === 'dark' ? '#1E1D1A' : '#F5F2EB' });
+        if (p && typeof p.catch === 'function') p.catch(() => { /* 忽略 */ });
+      }
+    } catch (_) { /* 忽略 */ }
+  }
 }
 function syncCollapsed() {
   const collapsed = !!(state && state.settings && state.settings.collapsed);
@@ -740,6 +840,61 @@ function defaultListId() {
   const inbox = state.lists.find((l) => l.id === 'inbox');
   return inbox ? inbox.id : state.lists[0].id;
 }
+const isTrashView = () => !!state && !isSearching() && view === 'trash';
+
+/* ============================ 回收站操作 ============================ */
+function pruneTrash(nowMs) {
+  if (!state || !Array.isArray(state.trash) || !state.trash.length) return false;
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const cutoff = now - TRASH_RETENTION_MS;
+  const next = state.trash.filter((e) => deletedAtMs(e) >= cutoff);
+  if (next.length === state.trash.length) return false;
+  state.trash = next;
+  return true;
+}
+function newTrashId(arr) {
+  const list = Array.isArray(arr) ? arr : [];
+  let id = uid();
+  while (list.some((e) => e && e.id === id)) id = uid();
+  return id;
+}
+function pushTaskToTrash(task, originListId) {
+  if (!state || !task) return null;
+  if (!Array.isArray(state.trash)) state.trash = [];
+  const entry = {
+    id: newTrashId(state.trash),
+    kind: 'task',
+    data: deepClone(task),
+    deletedAt: new Date().toISOString(),
+    originListId: originListId || task.listId || null,
+  };
+  state.trash.unshift(entry);
+  return entry;
+}
+function pushListToTrash(list, tasks) {
+  if (!state || !list) return null;
+  if (!Array.isArray(state.trash)) state.trash = [];
+  const entry = {
+    id: newTrashId(state.trash),
+    kind: 'list',
+    data: deepClone(list),
+    tasks: deepClone(Array.isArray(tasks) ? tasks : []),
+    deletedAt: new Date().toISOString(),
+    originListId: null,
+  };
+  state.trash.unshift(entry);
+  return entry;
+}
+function makeSnapshotEntry(data, label, existingTrash) {
+  return {
+    id: newTrashId(existingTrash),
+    kind: 'snapshot',
+    label: label || '导入前数据',
+    data: deepClone(data),
+    deletedAt: new Date().toISOString(),
+    originListId: null,
+  };
+}
 function matchTask(t, q) {
   const raw = String(q == null ? '' : q).trim();
   if (!raw) return true;
@@ -800,6 +955,7 @@ const isUpcoming = (t) => !!(t && !t.completed && matchesUpcoming(t));
 
 function currentTasks() {
   if (!state) return [];
+  if (view === 'trash' && !isSearching()) return [];
   if (isSearching()) {
     const q = getSearchQuery();
     if (window.TodoSearch && typeof TodoSearch.filterAndSort === 'function') {
@@ -863,7 +1019,7 @@ function sortModeFor(v) {
 }
 function shouldGroup() {
   if (!state || isSearching() || miniMode) return false;
-  if (view === 'todaydone') return false;
+  if (view === 'todaydone' || view === 'trash') return false;
   const mode = (state.settings && state.settings.groupByDate) || 'auto';
   if (view === 'upcoming' || view === 'important' || view === 'planned') return mode !== 'off';
   if (view.startsWith('list:')) return mode === 'on';
@@ -1003,6 +1159,10 @@ function pageMeta() {
   if (view === 'important') return { title: '重要', sub: `标记为重要的任务 · ${longToday()}`, icon: 'star', color: '' };
   if (view === 'planned') return { title: '已计划', sub: `设置了截止日期或提醒的任务 · ${longToday()}`, icon: 'calendar', color: '' };
   if (view === 'todaydone') return { title: '今日完成', sub: '今天完成的任务 · 隔日自动刷新', icon: 'check-circle', color: '' };
+  if (view === 'trash') {
+    const tn = Array.isArray(state.trash) ? state.trash.length : 0;
+    return { title: '回收站', sub: `删除的任务与列表保留 30 天 · 共 ${tn} 项`, icon: 'trash', color: '' };
+  }
   const l = getList(listIdOfView());
   return {
     title: l ? l.name : '任务',
@@ -1028,6 +1188,16 @@ function renderSidebar() {
       <span class="list-dot dot" style="background:${esc(l.color)}" aria-hidden="true"></span>
       <span class="nav-label list-name">${esc(l.name)}</span><span class="list-count">${n || ''}</span></button>`;
   }).join('');
+  const trashBtn = $('btnTrash');
+  if (trashBtn) {
+    const trashOn = active === 'trash';
+    trashBtn.classList.toggle('active', trashOn);
+    trashBtn.classList.toggle('is-active', trashOn);
+    if (trashOn) trashBtn.setAttribute('aria-current', 'page');
+    else trashBtn.removeAttribute('aria-current');
+    const tc = $('trashCount');
+    if (tc) tc.textContent = ` · ${Array.isArray(state.trash) ? state.trash.length : 0}`;
+  }
   syncCollapsed();
 }
 function renderSearchFilters() {
@@ -1162,6 +1332,8 @@ function renderHeader() {
   const m = pageMeta();
   $('pageTitle').textContent = m.title;
   $('pageDate').textContent = m.sub;
+  const addBox = $('addBox');
+  if (addBox) addBox.classList.toggle('hidden', isTrashView());
   const iconEl = $('pageIcon');
   if (iconEl) {
     iconEl.innerHTML = m.icon
@@ -1258,13 +1430,16 @@ function effectiveAddOptions(raw, baseOpts) {
     else if (parsed.remindAt) remindAt = parsed.remindAt;
   }
   const repeat = manualRepeat ? base.repeat : (hasParsed && parsed.repeat && parsed.repeat !== 'none' ? parsed.repeat : 'none');
+  const repeatRule = repeat === 'custom'
+    ? TS.normalizeRepeatRule(manualRepeat ? base.repeatRule : (parsed && parsed.repeatRule) || null)
+    : null;
   const important = hasParsed ? !!parsed.important : false;
   const listId = hasParsed && parsed.listId ? parsed.listId : null;
   return {
     raw: text, title, parsed, hasParsed,
     dueDate, dueTime, dueAllDay: !dueTime,
     remindOffsetMin, remindAt,
-    repeat, important, listId,
+    repeat, repeatRule, important, listId,
     manualDue, manualRemind, manualRepeat,
     allDay: !!base.allDay,
     chips: hasParsed && parsed && Array.isArray(parsed.chips) ? parsed.chips : [],
@@ -1294,7 +1469,7 @@ function manualRemindChipHTML(opts) {
 }
 function manualRepeatChipHTML(opts) {
   if (!opts.repeat || opts.repeat === 'none') return '';
-  return `<span class="parse-chip add-pill" aria-label="重复"><svg class="ic ic-12" aria-hidden="true"><use href="#i-repeat"/></svg><span>重复 ${esc(repeatLabelOf(opts.repeat))}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="repeat" aria-label="清除重复" title="清除重复">${ico('close', 'ic ic-12')}</button></span>`;
+  return `<span class="parse-chip add-pill" aria-label="重复"><svg class="ic ic-12" aria-hidden="true"><use href="#i-repeat"/></svg><span>重复 ${esc(repeatLabelOf(opts.repeat, opts.repeatRule))}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="repeat" aria-label="清除重复" title="清除重复">${ico('close', 'ic ic-12')}</button></span>`;
 }
 function addPillsHTML(raw, opts) {
   const base = opts || emptyAddOpts();
@@ -1314,6 +1489,16 @@ function addPillsHTML(raw, opts) {
 }
 function renderAddPreview() {
   if (!state) return;
+  const inTrash = isTrashView();
+  const addBoxEl = $('addBox');
+  if (addBoxEl) addBoxEl.classList.toggle('hidden', inTrash);
+  if (inTrash) {
+    const box = $('addPreview');
+    if (box) { box.innerHTML = ''; box.classList.add('hidden'); }
+    syncAddToolStates();
+    syncMiniAddToolStates();
+    return;
+  }
   const input = $('addInput');
   if (input) {
     const lid = listIdOfView();
@@ -1414,8 +1599,59 @@ function taskHTML(t) {
     ${expandedSteps.has(t.id) && steps.length ? stepsBlockHTML(t) : (expandedSteps.has(t.id) ? stepsBlockHTML(t) : '')}
   </div>`;
 }
+function trashEntryTitle(e) {
+  if (!e) return '';
+  if (e.kind === 'task') return (e.data && e.data.title) || '未命名任务';
+  if (e.kind === 'list') return (e.data && e.data.name) || '未命名列表';
+  return e.label || '导入前数据';
+}
+function trashEntryIcon(e) {
+  if (e && e.kind === 'list') return 'folder';
+  if (e && e.kind === 'snapshot') return 'import';
+  return 'tasks';
+}
+function trashEntryMeta(e) {
+  if (!e) return '';
+  const parts = [];
+  const when = dtLabel(e.deletedAt);
+  if (when) parts.push(`删除于 ${when}`);
+  if (e.kind === 'task') {
+    const lid = e.originListId || (e.data && e.data.listId);
+    const l = lid ? getList(lid) : null;
+    parts.push(l ? `原列表：${l.name}` : '原列表已删除');
+    if (e.data && e.data.completed) parts.push('已完成');
+  } else if (e.kind === 'list') {
+    parts.push(`列表 · ${Array.isArray(e.tasks) ? e.tasks.length : 0} 项任务`);
+  } else {
+    const c = e.data && Array.isArray(e.data.tasks) ? e.data.tasks.length : 0;
+    parts.push(`导入覆盖前快照 · ${c} 条任务`);
+  }
+  return parts.join(' · ');
+}
+function trashListHTML() {
+  const items = state && Array.isArray(state.trash) ? state.trash : [];
+  return items.map((e) => {
+    const title = trashEntryTitle(e);
+    return `<div class="trash-item" data-trash-id="${esc(e.id)}">
+      <span class="trash-icon" aria-hidden="true">${ico(trashEntryIcon(e), 'ic ic-18')}</span>
+      <div class="trash-body">
+        <div class="trash-title">${esc(title)}</div>
+        <div class="trash-meta">${esc(trashEntryMeta(e))}</div>
+      </div>
+      <div class="trash-actions">
+        <button type="button" class="btn ghost" data-act="trash-restore" data-id="${esc(e.id)}" aria-label="恢复：${esc(title)}">恢复</button>
+        <button type="button" class="btn ghost trash-delete" data-act="trash-delete" data-id="${esc(e.id)}" aria-label="彻底删除：${esc(title)}">彻底删除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
 function emptyStateHTML() {
   let m;
+  if (!isSearching() && view === 'trash') {
+    return `<div class="empty-art">${ico('trash', 'ic ic-32')}</div>
+      <div class="empty-title">回收站是空的</div>
+      <div class="empty-desc">删除的任务与列表会在这里保留 30 天。</div>`;
+  }
   if (isSearching()) {
     const x = searchText.trim();
     const q = getSearchQuery();
@@ -1499,6 +1735,26 @@ function renderTasks() {
     setTimeout(() => { if (tl) tl.classList.remove('anim-in'); }, 170);
     animateListOnce = false;
   }
+  if (isTrashView()) {
+    const items = Array.isArray(state.trash) ? state.trash : [];
+    tl.innerHTML = trashListHTML();
+    const cs = $('completedSection');
+    if (cs) cs.classList.add('hidden');
+    const cl = $('completedList');
+    if (cl) cl.innerHTML = '';
+    const empty = $('emptyState');
+    if (empty) {
+      if (items.length === 0) {
+        empty.innerHTML = emptyStateHTML();
+        empty.classList.remove('hidden');
+      } else {
+        empty.innerHTML = '';
+        empty.classList.add('hidden');
+      }
+    }
+    renderBulkBar();
+    return;
+  }
   if (todayDoneView) {
     tl.innerHTML = done.map(taskHTML).join('');
     $('completedSection').classList.add('hidden');
@@ -1536,6 +1792,15 @@ function renderTasks() {
 }
 function renderFooter() {
   if (!state) return;
+  const el = $('mainFooter');
+  if (!el) return;
+  if (isTrashView()) {
+    const tn = Array.isArray(state.trash) ? state.trash.length : 0;
+    el.innerHTML = `<span>共 ${tn} 项 · 保留 30 天</span><div style="display:flex;gap:2px;align-items:center">
+      ${tn ? `<button type="button" class="footer-link link-btn" data-act="trash-empty" aria-label="清空回收站">${ico('trash', 'ic ic-14')} 清空回收站</button>` : ''}
+    </div>`;
+    return;
+  }
   const all = currentTasks();
   const todayDoneView = !isSearching() && view === 'todaydone';
   const openCount = todayDoneView ? 0 : all.filter((t) => !t.completed).length;
@@ -1545,8 +1810,6 @@ function renderFooter() {
   const left = todayDoneView
     ? `${doneCount} 项已完成`
     : `${openCount} 项待办${doneCount ? ` · ${doneCount} 项已完成` : ''}`;
-  const el = $('mainFooter');
-  if (!el) return;
   el.innerHTML = `<span>${left}</span><div style="display:flex;gap:2px;align-items:center">
     ${todayDoneView ? '' : `<button type="button" class="footer-link link-btn" data-act="toggle-completed" aria-pressed="${!!state.settings.showCompleted}">${ico(state.settings.showCompleted ? 'eye' : 'eye-off', 'ic ic-14')} ${state.settings.showCompleted ? '隐藏已完成' : '显示已完成'}</button>`}
     ${isList && l ? `<button type="button" class="footer-link link-btn" data-act="list-menu" data-list="${esc(l.id)}" aria-haspopup="menu">${ico('dots', 'ic ic-14')} 列表选项</button>` : ''}
@@ -1623,9 +1886,14 @@ function renderDetail() {
   }
   let repeatEditor = '';
   if (detailEditor === 'repeat') {
+    const rrule = TS.normalizeRepeatRule(t.repeatRule);
+    const unitOpts = REPEAT_RULE_UNITS.map((u) => `<option value="${u.id}" ${u.id === rrule.unit ? 'selected' : ''}>${u.label}</option>`).join('');
     repeatEditor = `<div class="d-editor de-panel"><select data-act="de-repeat" aria-label="重复规则">
       ${UI_REPEATS.map((r) => `<option value="${r.id}" ${t.repeat === r.id ? 'selected' : ''}>${r.label}</option>`).join('')}
-    </select></div>`;
+    </select>${t.repeat === 'custom' ? `<div class="de-line de-repeat-rule"><span class="de-lbl">每</span>
+      <input class="de-num" type="number" min="1" max="999" value="${rrule.interval}" data-act="de-repeat-interval" aria-label="自定义重复间隔">
+      <select class="de-sel" data-act="de-repeat-unit" aria-label="自定义重复单位">${unitOpts}</select>
+      <span>重复</span></div>` : ''}</div>`;
   }
   let moveEditor = '';
   if (detailEditor === 'move') {
@@ -1791,10 +2059,32 @@ function renderMiniDetail() {
 function renderMini() {
   if (!miniMode || !state) return;
   const m = pageMeta();
+  const inTrash = isTrashView();
+  if (inTrash) miniDetail = false;
   $('miniCaption').textContent = miniDetail ? '任务详情' : 'To Do · 本地版';
   $('miniBack').classList.toggle('hidden', !miniDetail);
   $('miniListTitle').textContent = m.title;
   $('miniListSub').textContent = m.sub;
+  const miniAdd = document.querySelector('.mini-add');
+  if (miniAdd) miniAdd.classList.toggle('hidden', inTrash);
+  if (inTrash) {
+    const items = Array.isArray(state.trash) ? state.trash : [];
+    const mprev = $('miniAddPreview');
+    if (mprev) { mprev.innerHTML = ''; mprev.classList.add('hidden'); }
+    const miniList = $('miniList');
+    if (miniList) {
+      miniList.innerHTML = `<div class="empty-state"><div class="empty-art">${ico('trash', 'ic ic-32')}</div>
+        <div class="empty-title">回收站 · ${items.length} 项</div>
+        <div class="empty-desc">回收站请在主面板查看，删除的任务与列表会保留 30 天。</div></div>`;
+    }
+    const miniFoot = $('miniFoot');
+    if (miniFoot) miniFoot.innerHTML = `<span>共 ${items.length} 项 · 保留 30 天</span>`;
+    const mdi = $('miniDetailInner');
+    if (mdi) mdi.innerHTML = '';
+    const pages = $('miniPages');
+    if (pages) pages.classList.toggle('show-detail', false);
+    return;
+  }
   const input = $('miniAddInput');
   if (input) {
     const lid = listIdOfView();
@@ -2254,9 +2544,16 @@ function addOptionsHTML(kind) {
       <div class="ao-hint">${disabled ? '先选择日期，再设置时间。' : (addOpts.dueTime ? '清除时间即「全天」。' : '全天任务按当天 23:59 截止。')}</div>`;
   }
   if (kind === 'remind') return addRemindPanelHTML();
+  if (addOpts.repeat === 'custom' && !addOpts.repeatRule) addOpts.repeatRule = TS.normalizeRepeatRule(addOpts.repeatRule);
+  const rule = TS.normalizeRepeatRule(addOpts.repeatRule);
+  const ruleUnitOpts = REPEAT_RULE_UNITS.map((u) => `<option value="${u.id}" ${u.id === rule.unit ? 'selected' : ''}>${u.label}</option>`).join('');
   return `<div class="ao-title">重复规则</div><div class="ao-row pk-quick">
     ${UI_REPEATS.map((r) => `<button type="button" class="chip-btn ${addOpts.repeat === r.id ? 'is-on' : ''}" data-act="ao-repeat" data-value="${r.id}" aria-pressed="${addOpts.repeat === r.id}">${r.label}</button>`).join('')}
-  </div>`;
+  </div>${addOpts.repeat === 'custom' ? `<div class="ao-row de-time ao-repeat-rule"><span class="ao-lbl">每</span>
+    <input class="ao-num" type="number" min="1" max="999" value="${rule.interval}" data-act="ao-repeat-interval" aria-label="自定义重复间隔">
+    <select class="ao-time" data-act="ao-repeat-unit" aria-label="自定义重复单位">${ruleUnitOpts}</select>
+    <span>重复</span></div>
+    <div class="ao-hint">例如「每 3 天」：完成后下一期截止 = 原截止 + 3 天。</div>` : ''}`;
 }
 function renderAddOptions() {
   const box = $('addOptions');
@@ -2293,7 +2590,10 @@ function clearAddOption(key) {
   } else if (key === 'remind') {
     addOpts.remindOffsetMin = null; addOpts.remindAt = null;
     addRemind = { date: null, h: null, m: null, _init: false };
-  } else if (key === 'repeat') addOpts.repeat = 'none';
+  } else if (key === 'repeat') {
+    addOpts.repeat = 'none';
+    addOpts.repeatRule = { interval: 1, unit: 'day' };
+  }
   if (!$('addOptions').classList.contains('hidden')) renderAddOptions();
   renderAddPreview();
 }
@@ -2469,11 +2769,18 @@ function miniRemindPanelHTML() {
     <div class="ed-hint">${disabled ? '先选择日期，再设置时间；' : ''}不会生成已过去的时间。</div>`;
 }
 function miniRepeatPanelHTML() {
+  const isCustom = miniAddOpts.repeat === 'custom';
+  const rule = TS.normalizeRepeatRule(miniAddOpts.repeatRule);
+  const unitOpts = REPEAT_RULE_UNITS.map((u) => `<option value="${u.id}" ${u.id === rule.unit ? 'selected' : ''}>${u.label}</option>`).join('');
   return `<div class="ed-head">重复</div>
     <div class="pk-quick">
       ${MINI_REPEATS.map((r) => `<button type="button" class="chip-btn ${miniAddOpts.repeat === r.id ? 'is-on' : ''}" data-act="mini-repeat-set" data-value="${r.id}" aria-pressed="${miniAddOpts.repeat === r.id}">${r.label}</button>`).join('')}
     </div>
-    <div class="ed-hint">重复任务完成后会按规则生成下一期。</div>`;
+    ${isCustom ? `<div class="ao-row de-time ao-repeat-rule"><span class="ao-lbl">每</span>
+      <input class="ao-num" type="number" min="1" max="999" value="${rule.interval}" data-act="mini-repeat-interval" aria-label="自定义重复间隔">
+      <select class="ao-time" data-act="mini-repeat-unit" aria-label="自定义重复单位">${unitOpts}</select>
+      <span>重复</span></div>` : ''}
+    <div class="ed-hint">重复任务完成后会按规则生成下一期。${isCustom ? `当前：${esc(repeatLabelOf('custom', rule))}` : ''}</div>`;
 }
 function miniAddPanelInnerHTML(kind) {
   if (kind === 'due') return miniDuePanelHTML();
@@ -2675,11 +2982,16 @@ function miniMoveMenuHTML(id) {
 function miniRepeatMenuHTML(id) {
   const t = getTask(id);
   if (!t) return '';
+  const rule = TS.normalizeRepeatRule(t.repeatRule);
+  const unitOpts = REPEAT_RULE_UNITS.map((u) => `<option value="${u.id}" ${u.id === rule.unit ? 'selected' : ''}>${u.label}</option>`).join('');
+  const customHtml = t.repeat === 'custom'
+    ? `<div class="pm-head m-head">自定义间隔</div><div class="ao-row de-time ao-repeat-rule" style="padding:4px 10px 8px"><span class="ao-lbl">每</span><input class="ao-num" type="number" min="1" max="999" value="${rule.interval}" data-act="mini-menu-repeat-interval" data-id="${esc(id)}" aria-label="自定义重复间隔"><select class="ao-time" data-act="mini-menu-repeat-unit" data-id="${esc(id)}" aria-label="自定义重复单位">${unitOpts}</select><span>重复</span></div>`
+    : '';
   return `<div class="pm-head m-head">重复</div>` + MINI_REPEATS.map((r) =>
     `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="mini-set-repeat" data-task="${esc(id)}" data-value="${r.id}">
       <span class="pm-icon mi-icon">${ico('repeat', 'ic ic-16')}</span>
       <span class="pm-label">${r.label}</span>
-      ${t.repeat === r.id ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`).join('');
+      ${t.repeat === r.id ? `<span class="pm-check mi-end">${ico('check', 'ic ic-14')}</span>` : ''}</div>`).join('') + customHtml;
 }
 function miniViewMenuHTML() {
   const row = (val, label, iconName, color) => `<div class="pm-item mi" role="menuitem" tabindex="-1" data-cmd="mini-view" data-value="${esc(val)}">
@@ -2693,6 +3005,8 @@ function miniViewMenuHTML() {
     SMART.map((s) => row(s.id, s.label, s.icon, '')).join('') +
     `<div class="pm-sep m-sep"></div>` +
     state.lists.map((l) => row('list:' + l.id, l.name, 'dot', l.color)).join('') +
+    `<div class="pm-sep m-sep"></div>` +
+    row('trash', `回收站${state.trash && state.trash.length ? ' · ' + state.trash.length : ''}`, 'trash', '') +
     `<div class="pm-sep m-sep"></div>` +
     parent('mini-sort-sub', 'sort', '排序方式') +
     pmItem('clear-completed', 'check-circle', '清除已完成') +
@@ -2846,13 +3160,16 @@ async function restoreBackupByName(name) {
         if (typeof API.backupNow === 'function') backup = (await API.backupNow('restore', stateForSave())) || { ok: false, error: '' };
       } catch (err) { backup = { ok: false, error: (err && err.message) || '' }; }
       if (backup && backup.ok) lastBackupAt = Date.now();
+      const snapEntry = makeSnapshotEntry(stateForSave(), '恢复备份前数据', parsed.trash);
+      parsed.trash = [snapEntry].concat(Array.isArray(parsed.trash) ? parsed.trash : []);
       state = parsed;
+      pruneTrash();
       undoStack = [];
       selectedId = null; selectedIds = new Set(); multiSelectActive = false; lastClickedId = null;
       detailEditor = null; miniDetail = false;
       expandedSteps = new Set();
       clearSearchState();
-      if (!view || (view.startsWith('list:') && !getList(view.slice(5)))) view = 'upcoming';
+      if (!view || view === 'trash' || (view.startsWith('list:') && !getList(view.slice(5)))) view = 'upcoming';
       if (view === 'myday') view = 'upcoming';
       if (!view.startsWith('list:') && !SMART_VIEW_IDS.includes(view)) view = 'upcoming';
       applyTheme();
@@ -2887,21 +3204,36 @@ function settingsHTML() {
   return `<div class="settings-tabs" role="tablist" aria-label="设置分类">${tabHtml}</div><div class="settings-panel" id="settingsPanel" role="tabpanel" aria-labelledby="settingsTab-${settingsTab}">${panel}</div>`;
 }
 function appearanceSettingsHTML(s) {
-  const dark = effectiveThemeOption().dark;
-  const themeName = (THEME_OPTIONS.find((t) => t.id === s.theme) || THEME_OPTIONS[0]).name;
+  const eff = effectiveThemeOption();
+  const dark = eff.dark;
+  const baseTheme = THEME_OPTIONS.find((t) => t.id === s.theme) || THEME_OPTIONS[0];
+  const systemOn = s.themeMode === 'system';
+  const themeName = baseTheme.name;
   const themeBtns = THEME_OPTIONS.map((t) =>
     `<button type="button" class="theme-swatch ${s.theme === t.id ? 'sel is-sel' : ''}" data-act="set-theme-color" data-value="${t.id}" title="${t.name}" aria-label="主题色：${t.name}" aria-pressed="${s.theme === t.id}" style="background:${t.swatch}"></button>`).join('');
   const accentBtns = ACCENT_OPTIONS.map((a) => {
     const c = dark ? a.dark : a.light;
     return `<button type="button" class="ink-opt" role="radio" aria-checked="${s.accent === a.id}" data-act="set-accent" data-value="${a.id}"><i style="--c:${c};background:${c}"></i>${a.name}</button>`;
   }).join('');
+  const fontBtns = [['sm', '小'], ['md', '标准'], ['lg', '大']].map(([v, label]) =>
+    `<button type="button" class="seg-btn ${s.fontScale === v ? 'active' : ''}" data-act="set-font-scale" data-value="${v}" aria-pressed="${s.fontScale === v}">${label}</button>`).join('');
   return `<div class="st-group"><div class="st-title">主题色</div>
       <div class="theme-grid" role="group" aria-label="主题色">${themeBtns}</div>
-      <div class="st-hint">当前：${esc(themeName)}。暖纸 / 霜白为浅色，墨夜 / 黛夜为深色；与强调色相互独立。</div>
+      <div class="st-hint">当前：${esc(themeName)}${systemOn ? `（跟随系统，当前生效：${esc(eff.name)}）` : ''}。暖纸 / 霜白为浅色，墨夜 / 黛夜为深色；与强调色相互独立。</div>
+    </div>
+    <div class="st-group"><div class="st-title">深浅色模式</div>
+      <div class="st-row st-row-between"><span>跟随系统深浅色</span>
+        <button type="button" class="st-toggle ${systemOn ? 'on' : ''}" role="switch" aria-checked="${systemOn}" aria-label="跟随系统深浅色" data-act="toggle-theme-mode"><span class="st-knob"></span></button>
+      </div>
+      <div class="st-hint">${systemOn ? `已跟随系统（当前系统：${systemTheme === 'dark' ? '深色' : '浅色'}）。暖纸 ↔ 墨夜，霜白 ↔ 黛夜自动配对。` : '关闭时固定使用所选主题色；开启后随系统深浅色自动在配对主题间切换（暖纸 ↔ 墨夜，霜白 ↔ 黛夜）。'}</div>
     </div>
     <div class="st-group"><div class="st-title">强调色</div>
       <div class="st-row" role="radiogroup" aria-label="强调色">${accentBtns}</div>
       <div class="st-hint">强调色用于主按钮、当前导航、选中行与焦点环。</div>
+    </div>
+    <div class="st-group"><div class="st-title">字体大小</div>
+      <div class="st-row st-row-between"><span>界面字号</span><div class="seg-wide" role="group" aria-label="字体大小">${fontBtns}</div></div>
+      <div class="st-hint">三档字号：小 / 标准 / 大；任务标题实际字号 13 / 14 / 16 px。</div>
     </div>`;
 }
 function behaviorSettingsHTML(s) {
@@ -2987,6 +3319,11 @@ function dataSettingsHTML() {
       <div class="st-hint">每条备份显示文件名、大小与时间，可直接恢复；恢复与导入前都会自动备份当前数据，并先显示数量预览。${backupsHint ? '<br>' + backupsHint : ''}</div>
       ${corruptBackupPath ? `<div class="st-hint">损坏数据文件备份：<span style="word-break:break-all">${esc(corruptBackupPath)}</span></div>` : ''}
     </div>
+    <div class="st-group"><div class="st-title">回收站</div>
+      <div class="st-row st-row-between"><span>回收站 · ${Array.isArray(state.trash) ? state.trash.length : 0}</span>
+        <button type="button" class="btn ghost btn-sm" data-act="open-trash-settings" aria-label="打开回收站">打开回收站</button></div>
+      <div class="st-hint">删除的任务与列表会保留 30 天，期间可随时恢复。</div>
+    </div>
     <div class="st-group"><div class="st-actions"><button type="button" class="btn danger" data-act="settings-clear">清空所有数据</button></div>
       <div class="st-hint">将删除全部任务、列表与设置，无法撤销。</div>
     </div>`;
@@ -3065,6 +3402,29 @@ function setAccent(value) {
   const btn = document.querySelector(`#settingsBody [data-act="set-accent"][data-value="${value}"]`);
   if (btn) btn.focus({ preventScroll: true });
 }
+function toggleThemeMode() {
+  if (!state) return;
+  state.settings.themeMode = state.settings.themeMode === 'system' ? 'fixed' : 'system';
+  applyTheme();
+  persist();
+  renderSettings();
+  const btn = document.querySelector('#settingsBody [data-act="toggle-theme-mode"]');
+  if (btn) { try { btn.focus({ preventScroll: true }); } catch (_) { /* 忽略 */ } }
+  showToast(state.settings.themeMode === 'system' ? '已跟随系统深浅色' : '已固定主题色');
+}
+function setFontScale(value) {
+  if (!['sm', 'md', 'lg'].includes(value)) return;
+  if (!state) return;
+  state.settings.fontScale = value;
+  applyTheme();
+  persist();
+  renderSettings();
+  autoGrow($('dTitle'));
+  autoGrow($('miniTitleInput'));
+  const btn = document.querySelector(`#settingsBody [data-act="set-font-scale"][data-value="${value}"]`);
+  if (btn) { try { btn.focus({ preventScroll: true }); } catch (_) { /* 忽略 */ } }
+  showToast(`字体大小：${value === 'sm' ? '小' : value === 'lg' ? '大' : '标准'}`);
+}
 function toggleSetting(key) {
   if (key === 'autostart') { toggleAutoStart(); return; }
   if (!['autoRemindOnDue', 'autoCompleteOnSteps', 'quickParse'].includes(key)) return;
@@ -3096,6 +3456,7 @@ async function setCloseAction(value) {
 
 /* ============================ Modal / Toast / Focus ============================ */
 function showModal({ title, body, okText = '确定', onOk = null, info = false, blocking = false }) {
+  try { if (typeof hideToast === 'function') hideToast(); } catch (_) { /* 忽略 */ }
   modalBlocking = !!blocking;
   modalOpener = document.activeElement;
   $('modalTitle').textContent = title;
@@ -3194,10 +3555,12 @@ function trapFocus(container, e) {
 function newOrder() {
   return state.tasks.reduce((m, t) => Math.max(m, Number(t.order) || 0), 0) + 1;
 }
-function pushUndo(label) {
+function pushUndo(label, opts) {
   if (!state) return;
   try {
-    const snapshot = deepClone({ tasks: state.tasks, lists: state.lists });
+    const includeSettings = !!(opts && opts.includeSettings);
+    const snapshot = deepClone({ tasks: state.tasks, lists: state.lists, trash: Array.isArray(state.trash) ? state.trash : [] });
+    if (includeSettings) snapshot.settings = deepClone(state.settings);
     undoStack.push({ label: label || '操作', snapshot, stateRef: state });
     while (undoStack.length > 50) undoStack.shift();
   } catch (_) { /* 忽略 */ }
@@ -3214,16 +3577,18 @@ function undo() {
   let restored = null;
   try {
     const snap = rec.snapshot || {};
-    const currentSettings = deepClone(state.settings);
-    currentSettings.miniMode = !!miniMode;
-    restored = normalize({ tasks: deepClone(snap.tasks || []), lists: deepClone(snap.lists || []), settings: currentSettings });
+    const useSnapSettings = !!(snap.settings && typeof snap.settings === 'object');
+    const settingsForRestore = useSnapSettings ? deepClone(snap.settings) : deepClone(state.settings);
+    if (!useSnapSettings) settingsForRestore.miniMode = !!miniMode;
+    restored = normalize({ tasks: deepClone(snap.tasks || []), lists: deepClone(snap.lists || []), trash: deepClone(snap.trash || []), settings: settingsForRestore });
   } catch (_) { restored = null; }
   if (!restored) { showToast('无法撤销'); return false; }
   state = restored;
+  pruneTrash();
   for (const entry of undoStack) if (entry && entry.stateRef) entry.stateRef = state;
   if (!view || (view.startsWith('list:') && !getList(view.slice(5)))) view = 'upcoming';
   if (view === 'myday') view = 'upcoming';
-  if (!view.startsWith('list:') && !SMART_VIEW_IDS.includes(view)) view = 'upcoming';
+  if (!view.startsWith('list:') && !SMART_VIEW_IDS.includes(view) && view !== 'trash') view = 'upcoming';
   if (selectedId && !getTask(selectedId)) { selectedId = null; detailEditor = null; }
   if (selectedId) detailEditor = null;
   for (const id of Array.from(selectedIds)) if (!getTask(id)) selectedIds.delete(id);
@@ -3231,6 +3596,7 @@ function undo() {
   if (!selectedId) miniDetail = false;
   applyTheme();
   syncCollapsed();
+  if (rec.snapshot && rec.snapshot.settings) syncRuntimeAfterDataReplace();
   persist();
   animateListOnce = true;
   renderAll();
@@ -3268,6 +3634,7 @@ function buildTaskFromAddWithMeta(rawTitle, opts, listOverride) {
   extra.dueDate = dueDate || null;
   extra.dueTime = dueDate ? (dueTime || null) : null;
   extra.repeat = TS.normalizeRepeatValue(eff.repeat || 'none');
+  extra.repeatRule = extra.repeat === 'custom' ? TS.normalizeRepeatRule(eff.repeatRule || baseOpts.repeatRule) : null;
   if (extra.repeat !== 'none' && extra.dueDate) extra.repeatAnchorDay = Number(extra.dueDate.slice(8, 10)) || null;
   let remindAt = null;
   let remindOffsetMin = null;
@@ -3529,18 +3896,19 @@ function starTask(id) {
 function deleteTask(id) {
   const t = getTask(id); if (!t) return;
   pushUndo('删除任务');
+  pushTaskToTrash(t, t.listId);
   state.tasks = state.tasks.filter((x) => x.id !== id);
   if (selectedId === id) { selectedId = null; detailEditor = null; miniDetail = false; }
   selectedIds.delete(id);
   if (!selectedIds.size) multiSelectActive = false;
   persist();
   renderAll();
-  showToast('已删除', { action: '撤销', duration: 5000, onAction: undo });
+  showToast('已移入回收站', { action: '撤销', duration: 5000, onAction: undo });
 }
 function updateTask(id, patch) {
   const t = getTask(id); if (!t) return null;
   const p = patch && typeof patch === 'object' ? Object.assign({}, patch) : {};
-  const oldDueDate = t.dueDate, oldDueTime = t.dueTime;
+  const oldDueDate = t.dueDate, oldDueTime = t.dueTime, oldRepeat = t.repeat;
   const hasDueDate = Object.prototype.hasOwnProperty.call(p, 'dueDate');
   const hasDueTime = Object.prototype.hasOwnProperty.call(p, 'dueTime');
   if (hasDueDate && p.dueDate != null && !TS.isValidDateStr(p.dueDate)) delete p.dueDate;
@@ -3550,6 +3918,7 @@ function updateTask(id, patch) {
   if (!t.dueDate) t.dueTime = null;
   const dueDateChanged = t.dueDate !== oldDueDate;
   const dueChanged = dueDateChanged || t.dueTime !== oldDueTime;
+  const repeatChanged = Object.prototype.hasOwnProperty.call(p, 'repeat') && t.repeat !== oldRepeat;
   if (t.repeat === 'none') {
     t.repeatAnchorDay = null;
     t.repeatRule = null;
@@ -3558,7 +3927,7 @@ function updateTask(id, patch) {
     else t.repeatRule = TS.normalizeRepeatRule(t.repeatRule);
     if (!t.dueDate) {
       t.repeatAnchorDay = null;
-    } else if (dueDateChanged || !(Number.isInteger(t.repeatAnchorDay) && t.repeatAnchorDay >= 1 && t.repeatAnchorDay <= 31)) {
+    } else if (dueDateChanged || repeatChanged || !(Number.isInteger(t.repeatAnchorDay) && t.repeatAnchorDay >= 1 && t.repeatAnchorDay <= 31)) {
       const d = Number(String(t.dueDate).slice(8, 10));
       t.repeatAnchorDay = d >= 1 && d <= 31 ? d : null;
     }
@@ -3702,12 +4071,14 @@ function bulkDeleteSelected() {
   if (!ids.length) return;
   pushUndo('批量删除');
   const set = new Set(ids);
+  const removed = state.tasks.filter((t) => set.has(t.id));
+  for (const t of removed) pushTaskToTrash(t, t.listId);
   state.tasks = state.tasks.filter((t) => !set.has(t.id));
   if (selectedId && set.has(selectedId)) { selectedId = null; detailEditor = null; miniDetail = false; }
   clearSelection();
   persist();
   renderAll();
-  showToast(`已删除 ${ids.length} 项`, { action: '撤销', duration: 5000, onAction: undo });
+  showToast(`已将 ${ids.length} 项移入回收站`, { action: '撤销', duration: 5000, onAction: undo });
 }
 function bulkMoveSelectedTo(listId) {
   const target = getList(listId);
@@ -3821,6 +4192,8 @@ function deleteList(id) {
     okText: '删除列表',
     onOk: () => {
       pushUndo('删除列表');
+      const listTasks = state.tasks.filter((t) => t.listId === id);
+      pushListToTrash(l, listTasks);
       state.tasks = state.tasks.filter((t) => t.listId !== id);
       state.lists = state.lists.filter((x) => x.id !== id);
       if (!state.lists.length) state.lists.push({ id: 'inbox', name: '任务', color: LIST_COLORS[0], builtin: true });
@@ -3831,7 +4204,128 @@ function deleteList(id) {
       persist();
       animateListOnce = true;
       renderAll();
-      showToast('列表已删除', { action: '撤销', duration: 5000, onAction: undo });
+      showToast('列表已移入回收站', { action: '撤销', duration: 5000, onAction: undo });
+    },
+  });
+}
+
+/* ============================ 回收站恢复 / 彻底删除 ============================ */
+function restoreTrashEntry(id) {
+  if (!state || !Array.isArray(state.trash)) return false;
+  const idx = state.trash.findIndex((e) => e && e.id === id);
+  if (idx < 0) return false;
+  const entry = state.trash[idx];
+  if (!entry || !entry.kind) return false;
+
+  if (entry.kind === 'snapshot') {
+    let restored = null;
+    try { restored = normalize(entry.data); } catch (_) { restored = null; }
+    if (!restored) { showToast('恢复失败：快照数据格式不正确'); return false; }
+    pushUndo('恢复导入前数据', { includeSettings: true });
+    const rec = undoStack.pop();
+    state = restored;
+    pruneTrash();
+    // 清空导入后的撤销历史，只保留本次恢复的撤销入口。
+    undoStack = rec ? [Object.assign({}, rec, { stateRef: state })] : [];
+    selectedId = null; selectedIds = new Set(); multiSelectActive = false; lastClickedId = null;
+    detailEditor = null; miniDetail = false;
+    expandedSteps = new Set();
+    clearSearchState();
+    if (!view || view === 'trash' || (view.startsWith('list:') && !getList(view.slice(5)))) view = 'upcoming';
+    if (view === 'myday') view = 'upcoming';
+    if (!view.startsWith('list:') && !SMART_VIEW_IDS.includes(view)) view = 'upcoming';
+    applyTheme();
+    syncCollapsed();
+    syncRuntimeAfterDataReplace();
+    persist();
+    animateListOnce = true;
+    renderAll();
+    showToast('已恢复导入前数据', { action: '撤销', duration: 5000, onAction: undo });
+    return true;
+  }
+
+  if (entry.kind === 'task') {
+    const src = entry.data && typeof entry.data === 'object' ? deepClone(entry.data) : null;
+    if (!src) { showToast('恢复失败：任务数据不完整'); return false; }
+    pushUndo('恢复任务');
+    state.trash.splice(idx, 1);
+    if (!cleanId(src.id) || getTask(src.id)) {
+      do { src.id = uid(); } while (getTask(src.id));
+    }
+    let targetListId = cleanId(entry.originListId) || null;
+    if (!targetListId || !getList(targetListId)) targetListId = getList(src.listId) ? src.listId : defaultListId();
+    src.listId = targetListId;
+    src.steps = Array.isArray(src.steps) ? src.steps : [];
+    src.workspace = wsItems(src).map((w) => ({ path: w.path, kind: wsKind(w) }));
+    state.tasks.push(src);
+    persist();
+    animateListOnce = true;
+    renderAll();
+    showToast('已恢复任务', { action: '撤销', duration: 5000, onAction: undo });
+    return true;
+  }
+
+  if (entry.kind === 'list') {
+    const rawList = entry.data && typeof entry.data === 'object' ? deepClone(entry.data) : null;
+    if (!rawList) { showToast('恢复失败：列表数据不完整'); return false; }
+    pushUndo('恢复列表');
+    state.trash.splice(idx, 1);
+    let lid = cleanId(rawList.id);
+    if (!lid || getList(lid)) {
+      do { lid = 'l_' + uid(); } while (getList(lid));
+    }
+    const listObj = {
+      id: lid,
+      name: String(rawList.name == null ? '' : rawList.name).trim().slice(0, 40) || '未命名列表',
+      color: HEX_RE.test(String(rawList.color || '')) ? String(rawList.color) : LIST_COLORS[state.lists.length % LIST_COLORS.length],
+      builtin: !!rawList.builtin,
+    };
+    state.lists.push(listObj);
+    const storedTasks = Array.isArray(entry.tasks) ? entry.tasks : [];
+    for (const st of storedTasks) {
+      if (!st || typeof st !== 'object') continue;
+      const task = deepClone(st);
+      if (!cleanId(task.id) || getTask(task.id)) {
+        do { task.id = uid(); } while (getTask(task.id));
+      }
+      task.listId = lid;
+      task.steps = Array.isArray(task.steps) ? task.steps : [];
+      task.workspace = wsItems(task).map((w) => ({ path: w.path, kind: wsKind(w) }));
+      state.tasks.push(task);
+    }
+    persist();
+    animateListOnce = true;
+    renderAll();
+    showToast(`已恢复列表「${listObj.name}」`, { action: '撤销', duration: 5000, onAction: undo });
+    return true;
+  }
+  return false;
+}
+function deleteTrashEntry(id) {
+  if (!state || !Array.isArray(state.trash)) return false;
+  const idx = state.trash.findIndex((e) => e && e.id === id);
+  if (idx < 0) return false;
+  pushUndo('彻底删除');
+  state.trash.splice(idx, 1);
+  persist();
+  renderAll();
+  showToast('已彻底删除', { action: '撤销', duration: 5000, onAction: undo });
+  return true;
+}
+function emptyTrash() {
+  if (!state || !Array.isArray(state.trash)) return;
+  const n = state.trash.length;
+  if (!n) { showToast('回收站是空的'); return; }
+  showModal({
+    title: '清空回收站',
+    body: `将彻底删除回收站中的 <b>${n}</b> 项，之后无法通过回收站恢复（可立即撤销）。`,
+    okText: '清空回收站',
+    onOk: () => {
+      pushUndo('清空回收站');
+      state.trash = [];
+      persist();
+      renderAll();
+      showToast(`已清空回收站（${n} 项）`, { action: '撤销', duration: 5000, onAction: undo });
     },
   });
 }
@@ -4175,7 +4669,7 @@ function switchView(v) {
   if (v.startsWith('list:')) {
     const lid = v.slice(5);
     if (!getList(lid)) v = 'list:' + defaultListId();
-  } else if (!['upcoming', 'important', 'planned', 'todaydone'].includes(v)) {
+  } else if (!['upcoming', 'important', 'planned', 'todaydone', 'trash'].includes(v)) {
     v = 'upcoming';
   }
   view = v;
@@ -4300,13 +4794,20 @@ function openMissedModal(tasks) {
   });
 }
 function handleTrayToggleTask(payload) {
-  if (!payload) return;
+  if (!state || !payload) return;
   const id = typeof payload === 'string' ? payload : (payload.id || payload.taskId);
   const t = getTask(id); if (!t) return;
   const target = payload && typeof payload.completed === 'boolean' ? payload.completed : !t.completed;
   if (target !== t.completed) {
     pushUndo(target ? '完成任务' : '恢复任务');
     applyCompletion(t, target);
+    const visible = visibleTaskIds();
+    const stillShownAsDone = target && state.settings.showCompleted && completedOpen && !isSearching() && !shouldGroup() && view !== 'todaydone' && view !== 'trash';
+    if (!visible.has(id) || (target && selectedId === id && !stillShownAsDone)) {
+      selectedIds.delete(id);
+      if (!selectedIds.size) multiSelectActive = false;
+      if (selectedId === id) { selectedId = null; detailEditor = null; miniDetail = false; }
+    }
     persist();
     renderAll();
     pushTray();
@@ -4669,17 +5170,19 @@ async function handleCommand(cmd, ds) {
       if (!n) { showToast('没有已完成的任务'); break; }
       showModal({
         title: '清除已完成任务',
-        body: `将永久删除<b>所有列表中的 ${n} 项已完成任务</b>，可通过撤销恢复。`,
+        body: `将把<b>所有列表中的 ${n} 项已完成任务</b>移入回收站（保留 30 天，可恢复，也可撤销）。`,
         okText: '清除',
         onOk: () => {
           pushUndo('清除已完成');
-          const ids = state.tasks.filter((t) => t.completed).map((t) => t.id);
+          const doneTasks = state.tasks.filter((t) => t.completed);
+          for (const t of doneTasks) pushTaskToTrash(t, t.listId);
+          const ids = doneTasks.map((t) => t.id);
           state.tasks = state.tasks.filter((t) => !t.completed);
           for (const id of ids) selectedIds.delete(id);
           if (ids.includes(selectedId)) { selectedId = null; detailEditor = null; miniDetail = false; }
           if (!selectedIds.size) multiSelectActive = false;
           persist(); renderAll();
-          showToast(`已清除 ${n} 项任务`, { action: '撤销', duration: 5000, onAction: undo });
+          showToast(`已将 ${n} 项移入回收站`, { action: '撤销', duration: 5000, onAction: undo });
         },
       });
       break;
@@ -4745,12 +5248,15 @@ async function handleCommand(cmd, ds) {
           if (typeof API.backupNow === 'function') backup = (await API.backupNow('import', stateForSave())) || { ok: false, error: '' };
         } catch (err) { backup = { ok: false, error: (err && err.message) || '' }; }
         if (backup && backup.ok) lastBackupAt = Date.now();
+        const snapEntry = makeSnapshotEntry(stateForSave(), '导入前数据', parsed.trash);
+        parsed.trash = [snapEntry].concat(Array.isArray(parsed.trash) ? parsed.trash : []);
         state = parsed;
+        pruneTrash();
         undoStack = [];
         selectedId = null; selectedIds = new Set(); multiSelectActive = false; lastClickedId = null; detailEditor = null; miniDetail = false;
         expandedSteps = new Set();
         clearSearchState();
-        if (!view || (view.startsWith('list:') && !getList(view.slice(5)))) view = 'upcoming';
+        if (!view || view === 'trash' || (view.startsWith('list:') && !getList(view.slice(5)))) view = 'upcoming';
         if (view === 'myday') view = 'upcoming';
         if (!view.startsWith('list:') && !SMART_VIEW_IDS.includes(view)) view = 'upcoming';
         applyTheme();
@@ -4789,7 +5295,7 @@ async function handleCommand(cmd, ds) {
         body: '将删除全部任务、自定义列表与设置，恢复到初始状态。可通过撤销恢复。',
         okText: '清空',
         onOk: () => {
-          pushUndo('清空所有数据');
+          pushUndo('清空所有数据', { includeSettings: true });
           state = defaultState();
           state.tasks = [];
           state.lists = [{ id: 'inbox', name: '任务', color: LIST_COLORS[0], builtin: true }];
@@ -4801,6 +5307,7 @@ async function handleCommand(cmd, ds) {
           clearSearchState();
           applyTheme();
           syncCollapsed();
+          syncRuntimeAfterDataReplace();
           persist();
           renderAll();
           showToast('数据已清空', { action: '撤销', duration: 5000, onAction: undo });
@@ -4825,6 +5332,12 @@ async function handleAction(el, ev) {
   const id = ds.id;
   switch (act) {
     case 'view': switchView(ds.view); break;
+    case 'trash-restore': restoreTrashEntry(id); break;
+    case 'trash-delete': deleteTrashEntry(id); break;
+    case 'trash-empty': emptyTrash(); break;
+    case 'open-trash-settings': closeSettings(); switchView('trash'); break;
+    case 'toggle-theme-mode': toggleThemeMode(); break;
+    case 'set-font-scale': setFontScale(ds.value); break;
     case 'select': {
       if (ev && ev.target && ev.target.closest && ev.target.closest('.task-steps')) break;
       const item = el.closest ? el.closest('.task-item') : null;
@@ -5034,12 +5547,22 @@ async function handleAction(el, ev) {
       renderAddOptions(); renderAddPreview();
       break;
     }
-    case 'ao-repeat':
-      addOpts.repeat = TS.normalizeRepeatValue(ds.value);
-      closeAddOptions();
-      renderAddPreview();
-      showToast(`重复：${repeatLabelOf(addOpts.repeat)}`);
+    case 'ao-repeat': {
+      const nextRepeat = TS.normalizeRepeatValue(ds.value);
+      addOpts.repeat = nextRepeat;
+      if (nextRepeat === 'custom') {
+        addOpts.repeatRule = TS.normalizeRepeatRule(addOpts.repeatRule);
+        renderAddOptions();
+        renderAddPreview();
+        showToast(`重复：${repeatLabelOf(addOpts.repeat, addOpts.repeatRule)}`);
+      } else {
+        addOpts.repeatRule = null;
+        closeAddOptions();
+        renderAddPreview();
+        showToast(`重复：${repeatLabelOf(addOpts.repeat)}`);
+      }
       break;
+    }
     case 'mini-caltoggle': miniCalOpen = !miniCalOpen; refreshMiniAddDue(); break;
     case 'mini-nav': {
       ensureMiniView();
@@ -5142,12 +5665,20 @@ async function handleAction(el, ev) {
       renderAddPreview();
       break;
     }
-    case 'mini-repeat-set':
-      miniAddOpts.repeat = TS.normalizeRepeatValue(ds.value);
-      closeMenu();
+    case 'mini-repeat-set': {
+      const nextRepeat = TS.normalizeRepeatValue(ds.value);
+      miniAddOpts.repeat = nextRepeat;
+      if (nextRepeat === 'custom') {
+        miniAddOpts.repeatRule = TS.normalizeRepeatRule(miniAddOpts.repeatRule);
+        refreshMiniAddPopup();
+      } else {
+        miniAddOpts.repeatRule = null;
+        closeMenu();
+      }
       renderAddPreview();
-      showToast(`重复：${repeatLabelOf(miniAddOpts.repeat)}`);
+      showToast(`重复：${repeatLabelOf(miniAddOpts.repeat, miniAddOpts.repeatRule)}`);
       break;
+    }
     case 'mini-edit-move': {
       const tid = selectedId || id;
       if (!tid) break;
@@ -6029,7 +6560,14 @@ function bindSystemCallbacks() {
     if (!$('settingsMask').classList.contains('hidden')) renderSettings();
   });
   if (typeof API.onShortcutFocusAdd === 'function') API.onShortcutFocusAdd(() => { if (state) focusAddInput(); });
-  if (typeof API.onSystemTheme === 'function') API.onSystemTheme(() => { /* 预留：跟随系统主题（v2.0） */ });
+  if (typeof API.onSystemTheme === 'function') API.onSystemTheme((theme) => {
+    systemTheme = theme === 'dark' ? 'dark' : 'light';
+    if (!state) return;
+    applyTheme();
+    const mask = $('settingsMask');
+    if (mask && !mask.classList.contains('hidden') && settingsTab === 'appearance') renderSettings();
+    renderMini();
+  });
   window.addEventListener('beforeunload', flushSaveSync);
 }
 
@@ -6139,6 +6677,13 @@ function bindEvents() {
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
       const value = e.target.value;
+      if (view === 'trash') {
+        e.target.value = '';
+        const sc0 = $('searchClear');
+        if (sc0) sc0.classList.add('hidden');
+        showToast('回收站暂不支持搜索，请先切换视图');
+        return;
+      }
       const sc = $('searchClear');
       if (sc) sc.classList.toggle('hidden', !value);
       clearTimeout(searchTimer);
@@ -6338,6 +6883,51 @@ function bindEvents() {
     if (act === 'ao-due-h' || act === 'ao-due-m') { handleAddDueTimeChange(el); return; }
     if (act === 'ao-rem-n' || act === 'ao-rem-u') { handleAddRemindOffsetChange(el); return; }
     if (act === 'ao-remind-h' || act === 'ao-remind-m') { handleAddRemindTimeChange(el); return; }
+    if (act === 'ao-repeat-interval' || act === 'ao-repeat-unit') {
+      const box = el.closest ? el.closest('#addOptions') : null;
+      const nEl = box ? box.querySelector('[data-act="ao-repeat-interval"]') : null;
+      const uEl = box ? box.querySelector('[data-act="ao-repeat-unit"]') : null;
+      const rule = TS.normalizeRepeatRule({
+        interval: nEl ? nEl.value : (addOpts.repeatRule && addOpts.repeatRule.interval),
+        unit: uEl ? uEl.value : (addOpts.repeatRule && addOpts.repeatRule.unit),
+      });
+      addOpts.repeatRule = rule;
+      if (nEl && String(nEl.value) !== String(rule.interval)) nEl.value = String(rule.interval);
+      renderAddPreview();
+      return;
+    }
+    if (act === 'mini-repeat-interval' || act === 'mini-repeat-unit') {
+      const box = el.closest ? el.closest('.ed-pop[data-add-ed]') : null;
+      const nEl = box ? box.querySelector('[data-act="mini-repeat-interval"]') : null;
+      const uEl = box ? box.querySelector('[data-act="mini-repeat-unit"]') : null;
+      const rule = TS.normalizeRepeatRule({
+        interval: nEl ? nEl.value : (miniAddOpts.repeatRule && miniAddOpts.repeatRule.interval),
+        unit: uEl ? uEl.value : (miniAddOpts.repeatRule && miniAddOpts.repeatRule.unit),
+      });
+      miniAddOpts.repeatRule = rule;
+      if (nEl && String(nEl.value) !== String(rule.interval)) nEl.value = String(rule.interval);
+      refreshMiniAddPopup();
+      renderAddPreview();
+      return;
+    }
+    if (act === 'mini-menu-repeat-interval' || act === 'mini-menu-repeat-unit') {
+      const tid = el.dataset.id || selectedId;
+      const t = getTask(tid);
+      if (!t || t.repeat !== 'custom') return;
+      const box = el.closest ? el.closest('#popMenu') : null;
+      const nEl = box ? box.querySelector('[data-act="mini-menu-repeat-interval"]') : null;
+      const uEl = box ? box.querySelector('[data-act="mini-menu-repeat-unit"]') : null;
+      const rule = TS.normalizeRepeatRule({
+        interval: nEl ? nEl.value : (t.repeatRule && t.repeatRule.interval),
+        unit: uEl ? uEl.value : (t.repeatRule && t.repeatRule.unit),
+      });
+      updateTask(t.id, { repeatRule: rule });
+      renderAll();
+      const box2 = $('popMenu');
+      if (box2 && !box2.classList.contains('hidden')) { box2.innerHTML = miniRepeatMenuHTML(t.id); positionMenu(); }
+      showToast(`重复：${repeatLabelOf(t.repeat, t.repeatRule)}`);
+      return;
+    }
     if (act === 'mini-due-h' || act === 'mini-due-m') {
       if (!miniAddOpts.due) return;
       const box = el.closest && el.closest('.ed-pop[data-add-ed]');
@@ -6399,9 +6989,33 @@ function bindEvents() {
     }
     if (act === 'de-repeat') {
       if (!selectedId) return;
-      updateTask(selectedId, { repeat: el.value });
-      detailEditor = null;
+      const val = TS.normalizeRepeatValue(el.value);
+      updateTask(selectedId, { repeat: val });
+      if (val === 'custom') {
+        const t = getTask(selectedId);
+        if (t && !t.repeatRule) updateTask(selectedId, { repeatRule: { interval: 1, unit: 'day' } });
+        detailEditor = 'repeat';
+      } else {
+        detailEditor = null;
+      }
       renderSidebar(); renderHeader(); renderTasks(); renderFooter(); renderDetail(); renderMini();
+      return;
+    }
+    if (act === 'de-repeat-interval' || act === 'de-repeat-unit') {
+      if (!selectedId) return;
+      const t = getTask(selectedId);
+      if (!t || t.repeat !== 'custom') return;
+      const box = el.closest ? el.closest('.de-panel') : null;
+      const nEl = box ? box.querySelector('[data-act="de-repeat-interval"]') : null;
+      const uEl = box ? box.querySelector('[data-act="de-repeat-unit"]') : null;
+      const rule = TS.normalizeRepeatRule({ interval: nEl ? nEl.value : t.repeatRule && t.repeatRule.interval, unit: uEl ? uEl.value : t.repeatRule && t.repeatRule.unit });
+      updateTask(selectedId, { repeatRule: rule });
+      if (nEl && String(nEl.value) !== String(rule.interval)) nEl.value = String(rule.interval);
+      const t2 = getTask(selectedId);
+      const valEl = document.querySelector('#detailInner .d-row[data-field="repeat"] .dr-value');
+      if (valEl && t2) valEl.textContent = repeatLabelOf(t2.repeat, t2.repeatRule);
+      renderTasks();
+      renderMini();
       return;
     }
     if (act === 'de-move') {
@@ -6755,6 +7369,18 @@ async function boot() {
     corrupt = true; corruptBackupPath = ''; state = defaultState(); savePaused = true;
   }
 
+  if (!corrupt && pruneTrash()) persist();
+
+  try {
+    if (typeof API.getSystemTheme === 'function') {
+      const st = await API.getSystemTheme();
+      systemTheme = st === 'dark' ? 'dark' : 'light';
+    } else {
+      systemTheme = appInfo && appInfo.systemTheme === 'dark' ? 'dark' : 'light';
+    }
+  } catch (_) {
+    systemTheme = appInfo && appInfo.systemTheme === 'dark' ? 'dark' : 'light';
+  }
   applyTheme();
   syncCollapsed();
   miniMode = !!state.settings.miniMode;
@@ -6839,6 +7465,7 @@ async function boot() {
     const d = today();
     if (d !== lastDay) {
       lastDay = d;
+      if (pruneTrash()) persist();
       renderAll();
       try { pushTray(); } catch (_) { /* 忽略 */ }
     } else {
