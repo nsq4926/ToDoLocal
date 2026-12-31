@@ -1314,18 +1314,28 @@ module.exports = async function runV15(ctx) {
       && !!menu.querySelector('[data-cmd="clear-completed"]')
       && !!menu.querySelector('[data-cmd="mini-open-settings"]');
     const settingsItem = menu.querySelector('[data-cmd="mini-open-settings"]');
-    let switched = false;
+    let stayedMini = false;
     let settingsOpen = false;
+    let fitsWindow = false;
     if (settingsItem) {
       settingsItem.click();
       await wait(340);
-      switched = miniMode === false && !document.body.classList.contains('mini-mode');
-      settingsOpen = !document.getElementById('settingsMask').classList.contains('hidden')
+      stayedMini = miniMode === true && document.body.classList.contains('mini-mode');
+      const mask = document.getElementById('settingsMask');
+      const dlg = mask.querySelector('.settings-dialog');
+      settingsOpen = !mask.classList.contains('hidden')
         && !!document.querySelector('#settingsBody .settings-tab');
+      if (dlg) {
+        const r = dlg.getBoundingClientRect();
+        const body = document.getElementById('settingsBody');
+        fitsWindow = r.left >= 0 && r.right <= window.innerWidth + 0.5 && r.top >= 0 && r.bottom <= window.innerHeight + 0.5
+          && body.scrollWidth <= body.clientWidth;
+      }
     }
     document.querySelector('#settingsMask [data-act="settings-close"]').click();
     await wait(100);
-    return { ok: hasEntries && switched && settingsOpen, hasEntries, switched, settingsOpen };`);
+    const closedBack = document.getElementById('settingsMask').classList.contains('hidden') && miniMode === true;
+    return { ok: hasEntries && stayedMini && settingsOpen && fitsWindow && closedBack, hasEntries, stayedMini, settingsOpen, fitsWindow, closedBack };`);
 
   await step(wc, 'v1.5 迷你·添加栏铃铛与重复按钮可创建任务', `
     ${listsTwo}

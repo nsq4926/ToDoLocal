@@ -1,6 +1,6 @@
 {
   "name": "todo-local",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Microsoft To Do style offline desktop task manager, strictly local with no network access",
   "main": "src/main.js",
   "license": "MIT",

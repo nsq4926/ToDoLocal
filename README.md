@@ -8,6 +8,15 @@
 
 ## 更新日志
 
+### v2.0.1 · 2026-12-31
+
+修复两处界面问题：
+
+- **日历选中当天**：去掉与日期格冲突的通用 `.sel` 布局规则（此前会把选中格变成左对齐的 inline-flex），并移除覆盖选中态文字颜色的 `.cal-d.is-today` 规则；选中当天时日期数字恢复居中，并以 `--on-accent` 清晰显示在强调色圆底上。
+- **迷你面板打开设置**：从迷你面板视图菜单打开设置时不再切换到大面板；设置弹窗增加 380×620 窄窗适配（遮罩、标题栏、页签、备份列表与快捷键输入框），关闭设置后仍停留在迷你面板。
+- **打包脚本**：`tools/pack-asar.js` 的运行时文件清单补全 `schedule.js` / `quickparse.js` / `search.js`。
+- **验收**：真实 Electron 验收 **137 项**全部通过（新增日历选中当天可见性断言；迷你设置用例改为断言保持迷你形态且弹窗不溢出窗口）。
+
 ### v2.0.0 · 2026-12-31
 
 本轮主题为「安心」：新增回收站、高级重复规则、深浅色跟随系统、界面字号三档与托盘快速勾选，并补齐 30 天自动清理与导入前数据快照。完整绿色包见 [Releases](https://github.com/nsq4926/ToDoLocal/releases)。
@@ -341,7 +350,7 @@ node tools/pack-asar.js                        # 默认更新 electron/dist/ToDo
 node tools/pack-asar.js --app release/win-unpacked
 ```
 
-脚本用当前 `src/` 重新生成 `resources/app.asar`（含 `src/xlsx.js`），把旧包备份为 `app.asar.<旧版本>.bak`，并同步 `resources/icon.ico`。
+脚本用当前 `src/` 重新生成 `resources/app.asar`（含 `src/xlsx.js`、`schedule.js`、`quickparse.js`、`search.js` 等全部运行时文件），把旧包备份为 `app.asar.<旧版本>.bak`，并同步 `resources/icon.ico`。
 
 > 国内网络提示：若 Electron 二进制下载失败，可设置镜像后手动补齐：
 > ```bash
@@ -351,7 +360,7 @@ node tools/pack-asar.js --app release/win-unpacked
 
 ### 自动化验收
 
-`tools/verify.js` 会启动真实 Electron 窗口，执行 **136 项**交互、落盘与 v1.4 / v1.5 / v2.0 回归断言（v2.0 用例位于 `tools/verify-v20.js`，30 天清理子进程在 `tools/verify-trash-child.js`，v1.5 用例位于 `tools/verify-v15.js`，页面注入辅助在 `tools/verify-page-helper.js`，损坏文件子进程用例在 `tools/verify-corrupt-child.js`），并输出截图到 `verify-out/`：
+`tools/verify.js` 会启动真实 Electron 窗口，执行 **137 项**交互、落盘与 v1.4 / v1.5 / v2.0 回归断言（v2.0 用例位于 `tools/verify-v20.js`，30 天清理子进程在 `tools/verify-trash-child.js`，v1.5 用例位于 `tools/verify-v15.js`，页面注入辅助在 `tools/verify-page-helper.js`，损坏文件子进程用例在 `tools/verify-corrupt-child.js`），并输出截图到 `verify-out/`：
 
 ```bash
 npx electron tools/verify.js
@@ -420,7 +429,7 @@ src/
   icon.ico      开发态窗口 / 托盘图标（与 build/icon.ico 同源）
 build/         应用图标资源与生成脚本（gen_icon.py 一次生成两处图标）
 tools/
-  verify.js     真实 Electron 验收主入口（136 项）
+  verify.js     真实 Electron 验收主入口（137 项）
   verify-v15.js v1.5 用例：键盘 / 多选 / 拖拽 / 快速添加 / 分组 / 排序 / 搜索 / 保存 / 撤销 / 设置 / 迷你 / 全局快捷键
   verify-v20.js v2.0 用例：回收站 / 高级重复 / 跟随系统 / 字体大小 / 托盘快速勾选 / 设置
   verify-page-helper.js 页面注入辅助（__V）

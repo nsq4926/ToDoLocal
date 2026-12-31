@@ -15,7 +15,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-const RUNTIME_FILES = ['app.js', 'main.js', 'preload.js', 'xlsx.js', 'index.html', 'styles.css', 'tokens.css', 'icon.ico'];
+const RUNTIME_FILES = ['app.js', 'main.js', 'preload.js', 'xlsx.js', 'schedule.js', 'quickparse.js', 'search.js', 'index.html', 'styles.css', 'tokens.css', 'icon.ico'];
 
 function parseArgs(argv) {
   const out = { app: path.join(ROOT, 'electron', 'dist', 'ToDoLocal') };
@@ -59,6 +59,7 @@ async function main() {
     }
     const pkg = {
       name: 'todo-local',
+      productName: 'ToDoLocal',
       version,
       description: 'Microsoft To Do style offline desktop task manager, strictly local with no network access',
       main: 'src/main.js',

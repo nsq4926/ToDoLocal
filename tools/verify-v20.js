@@ -904,6 +904,32 @@ module.exports = async function runV20(ctx) {
       hasOpenTrash, hasExport, hasImport, hasOpenDir, hasClear, hasBackups,
     };`);
 
+  /* ============================ 13b. 日历选中今天可见性 ============================ */
+  await step(wc, 'v2.0 日历·选中当天文字可见且居中', `
+    const td = today();
+    const t = mkTask('日历选中测试', { dueDate: td, listId: 'inbox', order: 1 });
+    __V.reset({ tasks: [t], view: 'list:inbox', settings: { sort: 'manual', theme: 'paper', accent: 'blue' } });
+    selectedId = t.id; detailEditor = 'due'; dueView = null; dueCalOpen = true; renderAll();
+    await wait(140);
+    const cell = document.querySelector('#detail .de-cal-day[data-date="' + td + '"]');
+    if (!cell) return { ok: false, error: '未找到今天日期格' };
+    const cs = getComputedStyle(cell);
+    const r = cell.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const tr = range.getBoundingClientRect();
+    const centered = Math.abs((tr.left + tr.width / 2) - (r.left + r.width / 2)) < 1
+      && Math.abs((tr.top + tr.height / 2) - (r.top + r.height / 2)) < 2;
+    const readable = cs.color !== cs.backgroundColor && cs.color === 'rgb(255, 255, 255)';
+    const isGrid = cs.display === 'grid';
+    const classesOk = cell.classList.contains('sel') && cell.classList.contains('today');
+    return {
+      ok: readable && centered && isGrid && classesOk,
+      color: cs.color, background: cs.backgroundColor, display: cs.display,
+      centered, readable, isGrid, classesOk,
+      cellW: r.width, textX: tr.left, textW: tr.width,
+    };`);
+
   /* ============================ 14. 字体重载持久化（真实刷新） ============================ */
   try {
     await evalPage(wc, `

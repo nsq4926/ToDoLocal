@@ -5148,7 +5148,6 @@ async function handleCommand(cmd, ds) {
     case 'mini-view-main': replaceMenuHTML(miniViewMenuHTML()); break;
     case 'mini-open-settings':
       closeMenu();
-      setMiniMode(false, { silent: true });
       await openSettings();
       break;
     case 'group-mode': {
