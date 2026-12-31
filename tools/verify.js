@@ -830,22 +830,29 @@ async function run() {
     const detailOk = getTask(t.id).remindAt === null && getTask(t.id).remindOffsetMin === null;
     return { ok: inlineOk && !!detailClear && detailOk, inlineOk, hasDetailClear: !!detailClear, detailOk };`);
 
-  await step(wc, 'v1.4 提醒·添加栏默认不自动生成提醒', `
-    __V.reset({ tasks: [], view: 'upcoming', settings: { autoRemindOnDue: false } });
+  await step(wc, 'v1.4 提醒·添加截止后自动生成默认提醒（默认设置）', `
+    __V.reset({ tasks: [], view: 'upcoming', settings: { autoRemindOnDue: false, defaultRemind: { n: 1, unit: 'hour' }, defaultDueTime: '17:00' } });
     await wait(80);
     document.querySelector('.add-tool[data-add="due"]').click();
     await wait(80);
-    const quick = document.querySelector('#addOptions [data-act="ao-quick"][data-value="today"]');
-    if (!quick) return { ok: false, error: '缺少今天快捷日期' };
+    const quick = document.querySelector('#addOptions [data-act="ao-quick"][data-value="tomorrow"]');
+    if (!quick) return { ok: false, error: '缺少明天快捷日期' };
     quick.click();
-    await wait(60);
+    await wait(80);
+    const reminderChip = document.querySelector('#addPreview [data-act="add-clear"][data-key="remind"]');
     const inp = document.getElementById('addInput');
-    inp.value = '栏添加不自动提醒';
+    inp.value = '栏添加自动提醒';
     inp.dispatchEvent(new Event('input', { bubbles: true }));
     inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await wait(120);
-    const t = state.tasks.find((x) => x.title === '栏添加不自动提醒');
-    return { ok: !!t && t.dueDate === today() && t.remindAt === null && t.remindOffsetMin === null, due: t && t.dueDate, remindAt: t && t.remindAt };`);
+    const t = state.tasks.find((x) => x.title === '栏添加自动提醒');
+    const remMs = t && t.remindAt ? new Date(t.remindAt).getTime() : null;
+    return {
+      ok: !!t && t.dueDate === shiftDate(1) && t.dueTime === '17:00' && t.remindOffsetMin === 60
+        && Number.isFinite(remMs) && remMs > Date.now() && !!reminderChip,
+      due: t && t.dueDate, dueTime: t && t.dueTime, remindAt: t && t.remindAt, offset: t && t.remindOffsetMin,
+      hasPreviewChip: !!reminderChip,
+    };`);
 
   await step(wc, 'v1.4 提醒·开启默认提醒后今天截止不生成过去时间', `
     __V.reset({ tasks: [], view: 'upcoming', settings: { autoRemindOnDue: true, defaultRemind: { n: 1, unit: 'day' }, defaultDueTime: '17:00' } });

@@ -514,7 +514,7 @@ module.exports = async function runV15(ctx) {
   /* ============================ 7. 快速添加·智能识别 ============================ */
   await step(wc, 'v1.5 快速添加·识别与不误判', `
     ${listsTwo}
-    __V.reset({ tasks: [], lists, view: 'list:inbox', settings: { quickParse: true, sort: 'manual' } });
+    __V.reset({ tasks: [], lists, view: 'list:inbox', settings: { quickParse: true, sort: 'manual', defaultRemind: { n: 2, unit: 'hour' } } });
     await wait(90);
     const inp = document.getElementById('addInput');
     inp.value = '交报告 明天15点 ! #工作';
@@ -528,8 +528,8 @@ module.exports = async function runV15(ctx) {
     const t = state.tasks.find((x) => x.title === '交报告');
     const recognized = !!t && t.dueDate === shiftDate(1) && t.dueTime === '15:00'
       && t.important === true && t.listId === 'work'
-      && t.remindAt === null && t.remindOffsetMin === null;
-    const previewOk = previewVisible && previewText.includes('截止') && previewText.includes('重要') && previewText.includes('工作');
+      && t.remindOffsetMin === 120 && !!t.remindAt && new Date(t.remindAt).getTime() > Date.now();
+    const previewOk = previewVisible && previewText.includes('截止') && previewText.includes('重要') && previewText.includes('工作') && previewText.includes('提醒');
     const toastAction = document.getElementById('toastAction');
     const recogToast = !toastAction.classList.contains('hidden') && toastAction.textContent.includes('撤销识别');
 

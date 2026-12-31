@@ -930,6 +930,65 @@ module.exports = async function runV20(ctx) {
       cellW: r.width, textX: tr.left, textW: tr.width,
     };`);
 
+  /* ============================ 13b. 自动默认提醒与主动删除 ============================ */
+  await step(wc, 'v2.0 提醒·添加任务自动按默认提醒设置，主动删除后不再自动生成', `
+    __V.reset({ tasks: [], view: 'list:inbox', settings: { sort: 'manual', defaultRemind: { n: 2, unit: 'hour' }, defaultDueTime: '17:00' } });
+    await wait(80);
+    document.querySelector('.add-tool[data-add="due"]').click();
+    await wait(80);
+    document.querySelector('#addOptions [data-act="ao-quick"][data-value="tomorrow"]').click();
+    await wait(80);
+    const autoChip = document.querySelector('#addPreview [data-act="add-clear"][data-key="remind"]');
+    const autoState = { offset: addOpts.remindOffsetMin, auto: addOpts.remindAuto, chip: !!autoChip };
+    if (autoChip) autoChip.click();
+    await wait(80);
+    const afterClear = {
+      offset: addOpts.remindOffsetMin,
+      cleared: addOpts.remindCleared,
+      chip: !!document.querySelector('#addPreview [data-act="add-clear"][data-key="remind"]'),
+    };
+    const inp = document.getElementById('addInput');
+    inp.value = '主动删除提醒任务';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(120);
+    const ta = state.tasks.find((x) => x.title === '主动删除提醒任务');
+    const clearedTaskOk = !!ta && ta.dueDate === shiftDate(1) && ta.remindAt === null && ta.remindOffsetMin === null;
+    __V.reset({ tasks: [], view: 'list:inbox', settings: { sort: 'manual', defaultRemind: { n: 1, unit: 'hour' }, defaultDueTime: '17:00' } });
+    await wait(80);
+    document.querySelector('.add-tool[data-add="due"]').click();
+    await wait(80);
+    document.querySelector('#addOptions [data-act="ao-quick"][data-value="tomorrow"]').click();
+    await wait(60);
+    const inp2 = document.getElementById('addInput');
+    inp2.value = '自动提醒任务';
+    inp2.dispatchEvent(new Event('input', { bubbles: true }));
+    inp2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(120);
+    const tb = state.tasks.find((x) => x.title === '自动提醒任务');
+    const autoTaskOk = !!tb && tb.remindOffsetMin === 60 && !!tb.remindAt && new Date(tb.remindAt).getTime() > Date.now();
+    __V.reset({ tasks: [], view: 'list:inbox', miniMode: true, settings: { miniMode: true, sort: 'manual', defaultRemind: { n: 1, unit: 'hour' }, defaultDueTime: '17:00' } });
+    await wait(140);
+    document.getElementById('miniAddDue').click();
+    await wait(100);
+    const mquick = document.querySelector('.ed-pop[data-add-ed] [data-act="mini-quick"][data-value="tomorrow"]');
+    if (mquick) mquick.click();
+    await wait(100);
+    closeMenu();
+    const minp = document.getElementById('miniAddInput');
+    minp.value = '迷你自动提醒任务';
+    minp.dispatchEvent(new Event('input', { bubbles: true }));
+    minp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(120);
+    const mc = state.tasks.find((x) => x.title === '迷你自动提醒任务');
+    const miniAutoOk = !!mc && mc.remindOffsetMin === 60 && !!mc.remindAt && new Date(mc.remindAt).getTime() > Date.now();
+    return {
+      ok: autoState.offset === 120 && autoState.auto && autoState.chip
+        && afterClear.offset === null && afterClear.cleared && !afterClear.chip
+        && clearedTaskOk && autoTaskOk && miniAutoOk,
+      autoState, afterClear, clearedTaskOk, autoTaskOk, miniAutoOk,
+    };`);
+
   /* ============================ 13c. 截止/提醒时间：默认预填、范围限制与全天切换 ============================ */
   await step(wc, 'v2.0 时间·全天可切换/取消、时间输入限制范围且默认时间预填', `
     const t = mkTask('时间输入测试', { dueDate: shiftDate(2), dueTime: null, listId: 'inbox', order: 1 });

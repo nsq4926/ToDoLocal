@@ -335,7 +335,11 @@ let addRemindView = null;
 let addRemind = { date: null, h: null, m: null };
 
 function emptyAddOpts() {
-  return { due: null, dueTime: null, allDay: false, remindOffsetMin: null, remindAt: null, repeat: 'none', repeatRule: { interval: 1, unit: 'day' } };
+  return {
+    due: null, dueTime: null, allDay: false,
+    remindOffsetMin: null, remindAt: null, remindAuto: false, remindCleared: false,
+    repeat: 'none', repeatRule: { interval: 1, unit: 'day' },
+  };
 }
 function resetAddOpts() { addOpts = emptyAddOpts(); addOptsView = null; addOptsCalOpen = false; parseDisabledKinds = new Set(); }
 function resetMiniAddOpts() { miniAddOpts = emptyAddOpts(); miniView = null; miniCalOpen = false; miniRemindCalOpen = false; miniRemindView = null; parseDisabledKinds = new Set(); }
@@ -1075,6 +1079,38 @@ function defaultRemindParts() {
   const unit = d && REMIND_EDITOR_UNITS.some((u) => u.id === d.unit) ? d.unit : 'day';
   return { n, unit };
 }
+/* 按设置里的「默认提醒」为截止时间生成默认提醒偏移（分钟）；过去时间回退/无效时返回 null。 */
+function defaultAutoRemindOffset(dueDate, dueTime, now) {
+  if (!state || !TS.isValidDateStr(dueDate)) return null;
+  const nowMs = Number.isFinite(now) ? now : Date.now();
+  const iso = TS.defaultRemindFor(dueDate, dueTime || null, state.settings.defaultRemind, nowMs);
+  if (!iso) return null;
+  const due = TS.dueStamp({ dueDate, dueTime: dueTime || null });
+  const rem = new Date(iso).getTime();
+  if (!Number.isFinite(due) || !Number.isFinite(rem) || rem <= nowMs) return null;
+  return Math.max(0, Math.round((due - rem) / 60000));
+}
+/* 添加栏设置/修改截止时间后，自动按默认提醒补上提醒（用户主动删除过则保持不提醒）。 */
+function syncAutoRemindForOpts(opts) {
+  if (!opts) return;
+  if (opts.remindCleared) return;
+  const hasExplicit = !!opts.remindAt || (opts.remindOffsetMin != null && !opts.remindAuto);
+  if (hasExplicit) return;
+  if (!opts.due) {
+    if (opts.remindAuto) { opts.remindOffsetMin = null; opts.remindAuto = false; }
+    return;
+  }
+  const off = defaultAutoRemindOffset(opts.due, opts.dueTime, Date.now());
+  if (off != null) {
+    opts.remindOffsetMin = off;
+    opts.remindAt = null;
+    opts.remindAuto = true;
+  } else if (opts.remindAuto) {
+    opts.remindOffsetMin = null;
+    opts.remindAt = null;
+    opts.remindAuto = false;
+  }
+}
 /* 时间输入框净化：只保留数字，并把两位数值钳到范围内（小时 0-23 / 分钟 0-59）。 */
 function sanitizeTimePart(value, max) {
   const raw = String(value == null ? '' : value).replace(/[^\d]/g, '').slice(0, 2);
@@ -1458,6 +1494,11 @@ function effectiveAddOptions(raw, baseOpts) {
     if (parsed.remindOffsetMin != null) remindOffsetMin = parsed.remindOffsetMin;
     else if (parsed.remindAt) remindAt = parsed.remindAt;
   }
+  let autoRemind = false;
+  if (dueDate && remindOffsetMin == null && !remindAt && !base.remindCleared && !parseDisabledKinds.has('remind')) {
+    const autoOff = defaultAutoRemindOffset(dueDate, dueTime, Date.now());
+    if (autoOff != null) { remindOffsetMin = autoOff; autoRemind = true; }
+  }
   const repeat = manualRepeat ? base.repeat : (hasParsed && parsed.repeat && parsed.repeat !== 'none' ? parsed.repeat : 'none');
   const repeatRule = repeat === 'custom'
     ? TS.normalizeRepeatRule(manualRepeat ? base.repeatRule : (parsed && parsed.repeatRule) || null)
@@ -1467,7 +1508,7 @@ function effectiveAddOptions(raw, baseOpts) {
   return {
     raw: text, title, parsed, hasParsed,
     dueDate, dueTime, dueAllDay: !dueTime,
-    remindOffsetMin, remindAt,
+    remindOffsetMin, remindAt, autoRemind,
     repeat, repeatRule, important, listId,
     manualDue, manualRemind, manualRepeat,
     allDay: !!base.allDay,
@@ -1513,6 +1554,9 @@ function addPillsHTML(raw, opts, scope) {
   else if (chipsByKind.due) pills.push(parsedChipHTML(chipsByKind.due));
   if (eff.manualRemind) pills.push(manualRemindChipHTML(base, scope));
   else if (chipsByKind.remind) pills.push(parsedChipHTML(chipsByKind.remind));
+  else if (eff.autoRemind) pills.push(manualRemindChipHTML({
+    due: eff.dueDate, dueTime: eff.dueTime, remindOffsetMin: eff.remindOffsetMin, remindAt: eff.remindAt,
+  }, scope));
   if (eff.manualRepeat) pills.push(manualRepeatChipHTML(base, scope));
   else if (chipsByKind.repeat) pills.push(parsedChipHTML(chipsByKind.repeat));
   if (chipsByKind.important) pills.push(parsedChipHTML(chipsByKind.important));
@@ -2619,9 +2663,11 @@ function closeAddOptions() {
 function clearAddOption(key) {
   if (key === 'due') {
     addOpts.due = null; addOpts.dueTime = null; addOpts.allDay = false;
-    if (addOpts.remindOffsetMin != null) addOpts.remindOffsetMin = null;
+    addOpts.remindOffsetMin = null; addOpts.remindAt = null; addOpts.remindAuto = false;
+    addRemind = { date: null, h: null, m: null, _init: false };
   } else if (key === 'remind') {
     addOpts.remindOffsetMin = null; addOpts.remindAt = null;
+    addOpts.remindAuto = false; addOpts.remindCleared = true;
     addRemind = { date: null, h: null, m: null, _init: false };
   } else if (key === 'repeat') {
     addOpts.repeat = 'none';
@@ -2633,11 +2679,12 @@ function clearAddOption(key) {
 function clearMiniAddOption(key) {
   if (key === 'due') {
     miniAddOpts.due = null; miniAddOpts.dueTime = null; miniAddOpts.allDay = false;
-    miniAddOpts.remindOffsetMin = null; miniAddOpts.remindAt = null;
+    miniAddOpts.remindOffsetMin = null; miniAddOpts.remindAt = null; miniAddOpts.remindAuto = false;
     miniCalOpen = false;
     syncMiniRemindDraftFromOpts();
   } else if (key === 'remind') {
     miniAddOpts.remindOffsetMin = null; miniAddOpts.remindAt = null;
+    miniAddOpts.remindAuto = false; miniAddOpts.remindCleared = true;
     syncMiniRemindDraftFromOpts();
   } else if (key === 'repeat') {
     miniAddOpts.repeat = 'none';
@@ -2652,6 +2699,7 @@ function handleAddDueDay(date) {
   addOpts.due = date;
   addOpts.allDay = false;
   addOpts.dueTime = defaultDueTimeFor(date);
+  syncAutoRemindForOpts(addOpts);
   addOptsCalOpen = false;
   addOptsView = null;
   if (!$('addOptions').classList.contains('hidden')) renderAddOptions();
@@ -2668,6 +2716,7 @@ function handleAddDueTimeChange(el) {
   const pair = normalizeTimeValuePair(hv, mv);
   addOpts.dueTime = pair.time;
   addOpts.allDay = pair.allDay;
+  syncAutoRemindForOpts(addOpts);
   if (hEl) hEl.value = pair.h || '';
   if (mEl) mEl.value = pair.m || '';
   const adBtn = box.querySelector('[data-act="ao-all-day"]');
@@ -2687,6 +2736,8 @@ function handleAddRemindOffsetChange(el) {
   const unit = (uEl && uEl.value) || 'hour';
   addOpts.remindOffsetMin = n * unitMinutes(unit);
   addOpts.remindAt = null;
+  addOpts.remindAuto = false;
+  addOpts.remindCleared = false;
   renderAddPreview();
 }
 function applyAddAbsoluteReminder() {
@@ -2697,6 +2748,8 @@ function applyAddAbsoluteReminder() {
   if (!Number.isFinite(ms) || ms <= Date.now()) return false;
   addOpts.remindAt = new Date(ms).toISOString();
   addOpts.remindOffsetMin = null;
+  addOpts.remindAuto = false;
+  addOpts.remindCleared = false;
   addRemind.h = hh; addRemind.m = mm;
   return true;
 }
@@ -2755,6 +2808,8 @@ function applyMiniAbsoluteReminder() {
   if (!Number.isFinite(ms) || ms <= Date.now()) return false;
   miniAddOpts.remindAt = new Date(ms).toISOString();
   miniAddOpts.remindOffsetMin = null;
+  miniAddOpts.remindAuto = false;
+  miniAddOpts.remindCleared = false;
   miniRemindDraft.h = hh;
   miniRemindDraft.m = mm;
   return true;
@@ -3292,8 +3347,6 @@ function behaviorSettingsHTML(s) {
   const mm = String(s.defaultDueTime || '17:00').slice(3);
   const sw = (key, on, label) => `<button type="button" class="st-toggle ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-act="${key === 'autostart' ? 'settings-autostart' : 'toggle-setting'}" ${key === 'autostart' ? '' : `data-key="${key}"`}><span class="st-knob"></span></button>`;
   return `<div class="st-group"><div class="st-title">任务行为</div>
-      <div class="st-row st-row-between"><span>添加截止日期时默认提醒</span>${sw('autoRemindOnDue', !!s.autoRemindOnDue, '添加截止日期时默认提醒')}</div>
-      <div class="st-hint">开启后按默认提醒提前量生成，永不生成已过去的时间；默认关闭。</div>
       <div class="st-row st-row-between"><span>勾选全部步骤时自动完成任务</span>${sw('autoCompleteOnSteps', !!s.autoCompleteOnSteps, '勾选全部步骤时自动完成任务')}</div>
       <div class="st-hint">关闭时，步骤全部勾选不会自动完成主任务。</div>
       <div class="st-row st-row-between"><span>输入时识别日期</span>${sw('quickParse', s.quickParse !== false, '输入时识别日期')}</div>
@@ -3336,7 +3389,7 @@ function behaviorSettingsHTML(s) {
         <input class="st-num" type="number" min="1" max="999" value="${s.defaultRemind.n}" data-set="def-rem-n" aria-label="默认提醒提前量">
         <select class="st-select" data-set="def-rem-unit" aria-label="默认提醒时间单位">${UPCOMING_UNITS.map((u) => `<option value="${u.id}" ${s.defaultRemind.unit === u.id ? 'selected' : ''}>${u.label}</option>`).join('')}</select>
         <span>提醒</span></div>
-      <div class="st-hint">选择截止日期时预填该时间；设置提醒时按默认提醒预填，均可在编辑器中修改。</div>
+      <div class="st-hint">选择截止日期时预填该时间；添加任务设置截止时间后会自动按默认提醒生成提醒，可在添加预览中取消或在任务详情中删除。过去时间不会生成提醒。</div>
     </div>`;
 }
 function dataSettingsHTML() {
@@ -3477,13 +3530,13 @@ function setFontScale(value) {
 }
 function toggleSetting(key) {
   if (key === 'autostart') { toggleAutoStart(); return; }
-  if (!['autoRemindOnDue', 'autoCompleteOnSteps', 'quickParse'].includes(key)) return;
+  if (!['autoCompleteOnSteps', 'quickParse'].includes(key)) return;
   state.settings[key] = !state.settings[key];
   persist();
   renderSettings();
   const btn = document.querySelector(`#settingsBody [data-act="toggle-setting"][data-key="${key}"]`);
   if (btn) btn.focus({ preventScroll: true });
-  const label = key === 'autoRemindOnDue' ? '添加截止时默认提醒' : (key === 'quickParse' ? '输入时识别日期' : '全部步骤完成时自动完成任务');
+  const label = key === 'quickParse' ? '输入时识别日期' : '全部步骤完成时自动完成任务';
   showToast(`${label}：${state.settings[key] ? '已开启' : '已关闭'}`);
   if (key === 'quickParse') renderAddPreview();
 }
@@ -3662,7 +3715,7 @@ function buildTaskFromAddWithMeta(rawTitle, opts, listOverride) {
   const parsed = eff.parsed || {};
   const owned = {
     due: !!(eff.hasParsed && parsed.dueDate && !eff.manualDue),
-    remind: !!(eff.hasParsed && (parsed.remindOffsetMin != null || parsed.remindAt) && !eff.manualRemind),
+    remind: !!(eff.hasParsed && !eff.manualRemind && (parsed.remindOffsetMin != null || parsed.remindAt || eff.autoRemind)),
     repeat: !!(eff.hasParsed && parsed.repeat && parsed.repeat !== 'none' && !eff.manualRepeat),
     important: !!(eff.hasParsed && parsed.important),
     list: !!(eff.hasParsed && parsed.listId),
@@ -3696,13 +3749,6 @@ function buildTaskFromAddWithMeta(rawTitle, opts, listOverride) {
     } else if (eff.remindAt) {
       const ms = new Date(eff.remindAt).getTime();
       if (Number.isFinite(ms) && ms > Date.now()) remindAt = new Date(ms).toISOString();
-    } else if (state.settings.autoRemindOnDue) {
-      const iso = TS.defaultRemindFor(extra.dueDate, extra.dueTime, state.settings.defaultRemind, Date.now());
-      if (iso) {
-        remindAt = iso;
-        const due = TS.dueStamp(extra);
-        if (Number.isFinite(due)) remindOffsetMin = Math.max(0, Math.round((due - new Date(iso).getTime()) / 60000));
-      }
     }
   } else if (eff.remindAt) {
     const ms = new Date(eff.remindAt).getTime();
@@ -5552,7 +5598,7 @@ async function handleAction(el, ev) {
     case 'ao-day': handleAddDueDay(ds.date); break;
     case 'ao-clear': {
       addOpts.due = null; addOpts.dueTime = null; addOpts.allDay = false;
-      addOpts.remindOffsetMin = null; addOpts.remindAt = null;
+      addOpts.remindOffsetMin = null; addOpts.remindAt = null; addOpts.remindAuto = false;
       addRemind = { date: null, h: null, m: null, _init: false };
       addOptsCalOpen = false;
       renderAddOptions(); renderAddPreview();
@@ -5562,16 +5608,21 @@ async function handleAction(el, ev) {
       if (!addOpts.due) break;
       if (addOpts.dueTime) { addOpts.dueTime = null; addOpts.allDay = true; }
       else { addOpts.dueTime = defaultDueTimeFor(addOpts.due); addOpts.allDay = false; }
+      syncAutoRemindForOpts(addOpts);
       renderAddOptions(); renderAddPreview();
       break;
     case 'ao-remind-preset':
       if (!addOpts.due) break;
       addOpts.remindOffsetMin = Math.max(0, Math.round(Number(ds.min) || 0));
       addOpts.remindAt = null;
+      addOpts.remindAuto = false;
+      addOpts.remindCleared = false;
       renderAddOptions(); renderAddPreview();
       break;
     case 'ao-remind-clear':
       addOpts.remindOffsetMin = null; addOpts.remindAt = null;
+      addOpts.remindAuto = false;
+      addOpts.remindCleared = true;
       addRemind = { date: null, h: null, m: null, _init: false };
       renderAddOptions(); renderAddPreview();
       break;
@@ -5583,6 +5634,8 @@ async function handleAction(el, ev) {
       const iso = new Date(ms).toISOString();
       const d = new Date(ms);
       addOpts.remindAt = iso; addOpts.remindOffsetMin = null;
+      addOpts.remindAuto = false;
+      addOpts.remindCleared = false;
       addRemind = { date: dateStr(d), h: pad2(d.getHours()), m: pad2(d.getMinutes()), _init: true };
       renderAddOptions(); renderAddPreview();
       break;
@@ -5651,6 +5704,7 @@ async function handleAction(el, ev) {
       miniAddOpts.due = ds.date;
       miniAddOpts.allDay = false;
       miniAddOpts.dueTime = defaultDueTimeFor(ds.date);
+      syncAutoRemindForOpts(miniAddOpts);
       miniCalOpen = false;
       refreshMiniAddDue();
       renderAddPreview();
@@ -5662,6 +5716,7 @@ async function handleAction(el, ev) {
       miniAddOpts.due = d;
       miniAddOpts.allDay = false;
       miniAddOpts.dueTime = defaultDueTimeFor(d);
+      syncAutoRemindForOpts(miniAddOpts);
       miniCalOpen = false;
       refreshMiniAddDue();
       renderAddPreview();
@@ -5669,7 +5724,7 @@ async function handleAction(el, ev) {
     }
     case 'mini-clear':
       miniAddOpts.due = null; miniAddOpts.dueTime = null; miniAddOpts.allDay = false;
-      miniAddOpts.remindOffsetMin = null; miniAddOpts.remindAt = null;
+      miniAddOpts.remindOffsetMin = null; miniAddOpts.remindAt = null; miniAddOpts.remindAuto = false;
       miniCalOpen = false;
       syncMiniRemindDraftFromOpts();
       refreshMiniAddDue();
@@ -5679,6 +5734,7 @@ async function handleAction(el, ev) {
       if (!miniAddOpts.due) break;
       if (miniAddOpts.dueTime) { miniAddOpts.dueTime = null; miniAddOpts.allDay = true; }
       else { miniAddOpts.dueTime = defaultDueTimeFor(miniAddOpts.due); miniAddOpts.allDay = false; }
+      syncAutoRemindForOpts(miniAddOpts);
       refreshMiniAddDue();
       renderAddPreview();
       break;
@@ -5686,11 +5742,15 @@ async function handleAction(el, ev) {
       if (!miniAddOpts.due) break;
       miniAddOpts.remindOffsetMin = Math.max(0, Math.round(Number(ds.min) || 0));
       miniAddOpts.remindAt = null;
+      miniAddOpts.remindAuto = false;
+      miniAddOpts.remindCleared = false;
       refreshMiniAddPopup();
       renderAddPreview();
       break;
     case 'mini-remind-clear':
       miniAddOpts.remindOffsetMin = null; miniAddOpts.remindAt = null;
+      miniAddOpts.remindAuto = false;
+      miniAddOpts.remindCleared = true;
       if (!miniAddOpts.due) syncMiniRemindDraftFromOpts();
       refreshMiniAddPopup();
       renderAddPreview();
@@ -5702,6 +5762,8 @@ async function handleAction(el, ev) {
       else ms = Date.now() + 3600000;
       miniAddOpts.remindAt = new Date(ms).toISOString();
       miniAddOpts.remindOffsetMin = null;
+      miniAddOpts.remindAuto = false;
+      miniAddOpts.remindCleared = false;
       syncMiniRemindDraftFromOpts();
       refreshMiniAddPopup();
       renderAddPreview();
@@ -7021,6 +7083,7 @@ function bindEvents() {
       const pair = normalizeTimeValuePair(hv, mv);
       miniAddOpts.dueTime = pair.time;
       miniAddOpts.allDay = pair.allDay;
+      syncAutoRemindForOpts(miniAddOpts);
       if (hEl) hEl.value = pair.h || '';
       if (mEl) mEl.value = pair.m || '';
       const adBtn = box.querySelector('[data-act="mini-all-day"]');
@@ -7041,6 +7104,8 @@ function bindEvents() {
       const unit = (uEl && uEl.value) || 'hour';
       miniAddOpts.remindOffsetMin = n * unitMinutes(unit);
       miniAddOpts.remindAt = null;
+      miniAddOpts.remindAuto = false;
+      miniAddOpts.remindCleared = false;
       refreshMiniAddPopup();
       renderAddPreview();
       return;
