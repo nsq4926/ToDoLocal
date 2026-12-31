@@ -930,6 +930,171 @@ module.exports = async function runV20(ctx) {
       cellW: r.width, textX: tr.left, textW: tr.width,
     };`);
 
+  /* ============================ 13c. 截止/提醒时间：默认预填、范围限制与全天切换 ============================ */
+  await step(wc, 'v2.0 时间·全天可切换/取消、时间输入限制范围且默认时间预填', `
+    const t = mkTask('时间输入测试', { dueDate: shiftDate(2), dueTime: null, listId: 'inbox', order: 1 });
+    __V.reset({ tasks: [t], view: 'list:inbox', settings: { sort: 'manual', defaultDueTime: '15:30', defaultRemind: { n: 2, unit: 'hour' } } });
+    await wait(100);
+    selectTask(t.id);
+    detailEditor = 'due'; dueView = null; dueCalOpen = false; renderAll();
+    await wait(100);
+    let ed = document.querySelector('#detailInner [data-due-editor]');
+    const adBtn = ed && ed.querySelector('[data-act="due-clear-time"]');
+    if (!adBtn) return { ok: false, error: '缺少全天按钮' };
+    const allDayOn = adBtn.classList.contains('is-on') && adBtn.getAttribute('aria-pressed') === 'true';
+    adBtn.click();
+    await wait(100);
+    const restoredTime = getTask(t.id).dueTime;
+    const restoredOk = restoredTime === '15:30';
+    document.querySelector('#detailInner [data-act="due-clear-time"]').click();
+    await wait(100);
+    const backAllDay = getTask(t.id).dueTime === null;
+    ed = document.querySelector('#detailInner [data-due-editor]');
+    const hEl = ed.querySelector('[data-act="due-h"]');
+    const mEl = ed.querySelector('[data-act="due-m"]');
+    hEl.value = '09'; hEl.dispatchEvent(new Event('input', { bubbles: true }));
+    hEl.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(100);
+    const partialOk = getTask(t.id).dueTime === '09:30' && mEl.value === '30';
+    ed = document.querySelector('#detailInner [data-due-editor]');
+    const h2 = ed.querySelector('[data-act="due-h"]');
+    const m2 = ed.querySelector('[data-act="due-m"]');
+    h2.value = '2a9'; h2.dispatchEvent(new Event('input', { bubbles: true }));
+    m2.value = '7x5'; m2.dispatchEvent(new Event('input', { bubbles: true }));
+    const sanitizedOk = h2.value === '23' && m2.value === '59';
+    h2.dispatchEvent(new Event('change', { bubbles: true }));
+    await wait(100);
+    const committedOk = getTask(t.id).dueTime === '23:59';
+    detailEditor = 'remind'; renderAll();
+    await wait(100);
+    const remEd = document.querySelector('#detailInner [data-remind-editor]');
+    const remN = remEd && remEd.querySelector('[data-act="rem-n"]');
+    const remU = remEd && remEd.querySelector('[data-act="rem-u"]');
+    const remindPrefillOk = !!remN && !!remU && remN.value === '2' && remU.value === 'hour';
+    detailEditor = 'due'; dueView = null; dueCalOpen = false; renderAll();
+    await wait(80);
+    const clearBtn = document.querySelector('#detailInner [data-due-editor] [data-act="due-clear"]');
+    const clearExists = !!clearBtn;
+    if (clearBtn) { clearBtn.click(); await wait(100); }
+    const dueCleared = getTask(t.id).dueDate === null;
+    return {
+      ok: allDayOn && restoredOk && backAllDay && partialOk && sanitizedOk && committedOk && remindPrefillOk && clearExists && dueCleared,
+      allDayOn, restoredTime, backAllDay, partialOk, sanitizedOk, committedOk, remindPrefillOk, clearExists, dueCleared,
+    };`);
+
+  /* ============================ 13d. 迷你面板手动截止/提醒芯片可清除 ============================ */
+  await step(wc, 'v2.0 迷你·添加预览手动截止与提醒芯片可清除（含详情清除）', `
+    __V.reset({ tasks: [], view: 'list:inbox', miniMode: true, settings: { miniMode: true, sort: 'manual' } });
+    await wait(140);
+    const inp = document.getElementById('miniAddInput');
+    inp.value = '迷你清除测试';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    miniAddOpts.due = shiftDate(2);
+    miniAddOpts.dueTime = null; miniAddOpts.allDay = true;
+    miniAddOpts.remindOffsetMin = 1440;
+    renderAddPreview();
+    await wait(80);
+    const dueChip = document.querySelector('#miniAddPreview [data-act="add-clear"][data-key="due"]');
+    const remChip = document.querySelector('#miniAddPreview [data-act="add-clear"][data-key="remind"]');
+    const bothChips = !!dueChip && !!remChip;
+    if (dueChip) dueChip.click();
+    await wait(80);
+    const afterDue = { due: miniAddOpts.due, rem: miniAddOpts.remindOffsetMin, chips: document.querySelectorAll('#miniAddPreview [data-act="add-clear"]').length };
+    miniAddOpts.due = shiftDate(2); miniAddOpts.dueTime = '10:00'; miniAddOpts.allDay = false;
+    miniAddOpts.remindOffsetMin = 60;
+    renderAddPreview();
+    await wait(80);
+    const remChip2 = document.querySelector('#miniAddPreview [data-act="add-clear"][data-key="remind"]');
+    if (remChip2) remChip2.click();
+    await wait(80);
+    const afterRem = {
+      due: miniAddOpts.due, rem: miniAddOpts.remindOffsetMin,
+      dueChip: !!document.querySelector('#miniAddPreview [data-act="add-clear"][data-key="due"]'),
+      remChip: !!document.querySelector('#miniAddPreview [data-act="add-clear"][data-key="remind"]'),
+    };
+    const mt = mkTask('迷你详情清除任务', { listId: 'inbox', order: 1, dueDate: shiftDate(2), dueTime: '10:00', remindOffsetMin: 60 });
+    mt.remindAt = TS.safeRemindAt(TS.dueStamp(mt), 60, Date.now());
+    __V.reset({ tasks: [mt], view: 'list:inbox', miniMode: true, settings: { miniMode: true, sort: 'manual' } });
+    await wait(140);
+    openTaskDetail(mt.id);
+    await wait(100);
+    document.querySelector('#miniDetailInner .mini-d-row[data-act="edit-due-inline"]').click();
+    await wait(100);
+    const dueClear = document.querySelector('.ed-pop[data-due-editor] [data-act="due-clear"]');
+    if (dueClear) dueClear.click();
+    await wait(100);
+    const detailDueCleared = getTask(mt.id).dueDate === null;
+    closeMenu();
+    openTaskDetail(mt.id);
+    await wait(100);
+    document.querySelector('#miniDetailInner .mini-d-row[data-act="edit-remind-inline"]').click();
+    await wait(100);
+    const remClear = document.querySelector('.ed-pop[data-remind-editor] [data-act="remind-clear"]');
+    if (remClear) remClear.click();
+    await wait(100);
+    const detailRemCleared = getTask(mt.id).remindAt === null && getTask(mt.id).remindOffsetMin === null;
+    closeMenu();
+    return {
+      ok: bothChips && afterDue.due === null && afterDue.rem === null && afterDue.chips === 0
+        && afterRem.due === shiftDate(2) && afterRem.rem === null && afterRem.dueChip && !afterRem.remChip
+        && detailDueCleared && detailRemCleared,
+      bothChips, afterDue, afterRem, detailDueCleared, detailRemCleared,
+    };`);
+
+  /* ============================ 13e. 大面板拖拽任务到回收站 ============================ */
+  await step(wc, 'v2.0 回收站·大面板拖拽任务到侧栏回收站（可撤销）', `
+    const t = mkTask('拖入回收站任务', { listId: 'inbox', order: 1 });
+    const keep = mkTask('拖入回收站保留任务', { listId: 'inbox', order: 2 });
+    __V.reset({ tasks: [t, keep], view: 'list:inbox', miniMode: false, settings: { miniMode: false, sort: 'manual' } });
+    await wait(120);
+    const card = document.querySelector('.task-item[data-id="' + t.id + '"]');
+    const trash = document.getElementById('btnTrash');
+    if (!card || !trash) return { ok: false, error: '缺少任务行或回收站入口' };
+    const cr = card.getBoundingClientRect();
+    const tr = trash.getBoundingClientRect();
+    __V.drag('dragstart', card, cr.top + 5, cr.left + 20);
+    await wait(30);
+    __V.drag('dragover', trash, tr.top + tr.height / 2, tr.left + 20);
+    await wait(30);
+    const highlighted = trash.classList.contains('trash-drop');
+    __V.drag('drop', trash, tr.top + tr.height / 2, tr.left + 20);
+    await wait(140);
+    __V.drag('dragend', card, cr.top + 5, cr.left + 20);
+    const removed = !getTask(t.id);
+    const entry = state.trash.find((e) => e.kind === 'task' && e.data && e.data.id === t.id);
+    const kept = !!getTask(keep.id);
+    const toast = document.getElementById('toastText').textContent;
+    const undoBtn = document.getElementById('toastAction');
+    const undoable = !undoBtn.classList.contains('hidden') && undoBtn.textContent === '撤销';
+    if (undoable) { undoBtn.click(); await wait(160); }
+    const restored = !!getTask(t.id) && !state.trash.some((e) => e.kind === 'task' && e.data && e.data.id === t.id);
+    const clearedHighlight = !trash.classList.contains('trash-drop');
+    return {
+      ok: highlighted && removed && !!entry && kept && /回收站/.test(toast) && undoable && restored && clearedHighlight,
+      highlighted, removed, entry: !!entry, kept, toast, undoable, restored, clearedHighlight,
+    };`);
+
+  /* ============================ 13f. 自定义全局快捷键规范化与唤起关闭浮层 ============================ */
+  await step(wc, 'v2.0 设置·全局快捷键规范化/别名切换并可关闭设置后聚焦添加框', `
+    __V.reset({ tasks: [mkTask('快捷键浮层任务', { order: 1 })], view: 'list:inbox', miniMode: false, settings: { miniMode: false, sort: 'manual' } });
+    await wait(100);
+    const a = await API.setGlobalShortcut(' Ctrl + Alt + I ');
+    const aOk = !!a && a.ok === true && a.accelerator === 'Ctrl+Alt+I';
+    const b = await API.setGlobalShortcut('CommandOrControl+Alt+I');
+    const bOk = !!b && b.ok === true && b.accelerator === 'CommandOrControl+Alt+I';
+    const back = await API.setGlobalShortcut('CommandOrControl+Alt+T');
+    const backOk = !!back && back.ok === true && back.accelerator === 'CommandOrControl+Alt+T';
+    document.getElementById('btnSettings').click();
+    await wait(320);
+    const settingsOpen = !document.getElementById('settingsMask').classList.contains('hidden');
+    return { ok: aOk && bOk && backOk && settingsOpen, aOk, bOk, backOk, settingsOpen, a, b, back };`);
+  wc.send('shortcut:focus-add');
+  await wait(180);
+  await step(wc, 'v2.0 设置·快捷键唤起时关闭设置并聚焦添加框', `
+    const settingsHidden = document.getElementById('settingsMask').classList.contains('hidden');
+    const active = document.activeElement && document.activeElement.id;
+    return { ok: settingsHidden && active === 'addInput', settingsHidden, active };`);
+
   /* ============================ 14. 字体重载持久化（真实刷新） ============================ */
   try {
     await evalPage(wc, `

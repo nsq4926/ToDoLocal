@@ -550,39 +550,87 @@ function showSystemNotification(payload, onClick) {
   }
 }
 
+function normalizeAccelerator(raw) {
+  return String(raw == null ? '' : raw).trim().replace(/\s*\+\s*/g, '+');
+}
+/** 全局快捷键触发：显示并置前窗口，稍后把焦点放进添加框。 */
+function makeShortcutHandler(acc) {
+  return () => {
+    logLine(`全局快捷键触发：${acc}`);
+    showWindow();
+    // 从托盘恢复 / 最小化还原存在异步窗口激活；延迟再聚焦一次，避免偶发丢焦。
+    setTimeout(() => {
+      if (!win || win.isDestroyed()) return;
+      showWindow();
+      sendToRenderer('shortcut:focus-add');
+    }, 40);
+  };
+}
 /** 注册/注销全局快捷键；新快捷键注册失败时保留旧快捷键并返回失败原因。 */
 function setGlobalShortcut(accelerator) {
-  const next = typeof accelerator === 'string' ? accelerator.trim() : '';
+  const next = normalizeAccelerator(accelerator);
   const prev = shortcutAccelerator || '';
   if (!next) {
     if (prev) {
       try { globalShortcut.unregister(prev); } catch (_) { /* 忽略 */ }
     }
     shortcutAccelerator = '';
+    logLine('已关闭全局快捷键');
     return { ok: true, accelerator: '', error: null };
   }
-  if (prev && next === prev) return { ok: true, accelerator: prev, error: null };
-  // 先注册新键，成功后再注销旧键；失败时旧注册保持有效。
+  if (prev && next === prev && globalShortcut.isRegistered(prev)) return { ok: true, accelerator: prev, error: null };
   let ok = false;
-  try {
-    ok = globalShortcut.register(next, () => {
-      logLine(`全局快捷键触发：${next}`);
-      showWindow();
-      sendToRenderer('shortcut:focus-add');
-    });
-  } catch (err) {
-    return { ok: false, accelerator: prev, error: err.message || '快捷键格式无效' };
+  let lastErr = null;
+  try { ok = globalShortcut.register(next, makeShortcutHandler(next)); }
+  catch (err) { lastErr = err; }
+  if (ok) {
+    if (prev && prev !== next) {
+      try { globalShortcut.unregister(prev); } catch (_) { /* 忽略 */ }
+    }
+    shortcutAccelerator = next;
+    logLine(`已注册全局快捷键：${next}`);
+    return { ok: true, accelerator: next, error: null };
   }
-  if (!ok) {
-    try { globalShortcut.unregister(next); } catch (_) { /* 忽略 */ }
-    return { ok: false, accelerator: prev, error: `快捷键 ${next} 注册失败，可能已被其他程序占用或格式无效` };
-  }
-  if (prev) {
+  // 回退一：部分 Windows 环境下旧键未注销时会拒绝新键（或新旧键为同一组合的别名），先注销旧键再试。
+  if (prev && prev !== next) {
     try { globalShortcut.unregister(prev); } catch (_) { /* 忽略 */ }
+    try { ok = globalShortcut.register(next, makeShortcutHandler(next)); }
+    catch (err) { lastErr = err; }
+    if (ok) {
+      shortcutAccelerator = next;
+      logLine(`已注册全局快捷键：${next}`);
+      return { ok: true, accelerator: next, error: null };
+    }
+    let restored = false;
+    try { restored = globalShortcut.register(prev, makeShortcutHandler(prev)); } catch (_) { /* 忽略 */ }
+    shortcutAccelerator = restored ? prev : '';
+    if (restored) {
+      logLine(`新快捷键注册失败，已恢复旧快捷键：${prev}（${(lastErr && lastErr.message) || '注册失败'}）`);
+    } else {
+      logLine(`新快捷键注册失败且旧快捷键恢复失败：${next}（${(lastErr && lastErr.message) || '注册失败'}）`);
+    }
+    return {
+      ok: false,
+      accelerator: shortcutAccelerator,
+      error: (lastErr && lastErr.message) || `快捷键 ${next} 注册失败，可能已被其他程序占用或格式无效`,
+    };
   }
-  shortcutAccelerator = next;
-  logLine(`已注册全局快捷键：${next}`);
-  return { ok: true, accelerator: next, error: null };
+  // 回退二：同一快捷键但注册状态丢失（例如系统休眠/资源管理器重启后），清理后重试一次。
+  try { globalShortcut.unregister(next); } catch (_) { /* 忽略 */ }
+  try { ok = globalShortcut.register(next, makeShortcutHandler(next)); }
+  catch (err) { lastErr = err; }
+  if (ok) {
+    shortcutAccelerator = next;
+    logLine(`已重新注册全局快捷键：${next}`);
+    return { ok: true, accelerator: next, error: null };
+  }
+  shortcutAccelerator = '';
+  logLine(`快捷键 ${next} 注册失败：${(lastErr && lastErr.message) || '可能已被其他程序占用或格式无效'}`);
+  return {
+    ok: false,
+    accelerator: '',
+    error: (lastErr && lastErr.message) || `快捷键 ${next} 注册失败，可能已被其他程序占用或格式无效`,
+  };
 }
 
 function setAutoStart(enable) {
@@ -597,8 +645,18 @@ function setAutoStart(enable) {
 function showWindow() {
   if (!win || win.isDestroyed()) { createWindow(); return; }
   if (win.isMinimized()) win.restore();
-  win.show();
+  if (!win.isVisible()) win.show();
+  try { win.moveTop(); } catch (_) { /* 忽略 */ }
   win.focus();
+  try { win.webContents.focus(); } catch (_) { /* 忽略 */ }
+  // Windows：从托盘/后台唤起时偶发无法切到前台，短暂置顶再恢复（用户主动置顶时不改动）。
+  if (process.platform === 'win32' && !win.isAlwaysOnTop()) {
+    try {
+      win.setAlwaysOnTop(true);
+      win.focus();
+      win.setAlwaysOnTop(false);
+    } catch (_) { /* 忽略 */ }
+  }
 }
 
 /** 向渲染进程发送消息；页面尚未加载完成时排队到 did-finish-load，避免丢消息。 */

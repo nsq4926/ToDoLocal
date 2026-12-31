@@ -1067,12 +1067,41 @@ function defDueTime() {
 }
 function defaultDueTimeFor(date) {
   const def = defDueTime();
-  if (!TS.isValidTimeStr(def)) return date === today() ? null : '17:00';
-  if (date !== today()) return def;
-  const parts = def.split(':');
-  const cutoff = new Date();
-  cutoff.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
-  return Date.now() >= cutoff.getTime() ? null : def;
+  return TS.isValidTimeStr(def) ? def : '17:00';
+}
+function defaultRemindParts() {
+  const d = state && state.settings && state.settings.defaultRemind;
+  const n = clampInt(d && d.n, 1, 999, 1);
+  const unit = d && REMIND_EDITOR_UNITS.some((u) => u.id === d.unit) ? d.unit : 'day';
+  return { n, unit };
+}
+/* 时间输入框净化：只保留数字，并把两位数值钳到范围内（小时 0-23 / 分钟 0-59）。 */
+function sanitizeTimePart(value, max) {
+  const raw = String(value == null ? '' : value).replace(/[^\d]/g, '').slice(0, 2);
+  if (!raw) return '';
+  if (raw.length >= 2) {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > max) return pad2(max);
+  }
+  return raw;
+}
+function sanitizeTimeInputEl(el) {
+  if (!el) return '';
+  const max = Number(el.dataset && el.dataset.max);
+  const lim = Number.isFinite(max) && max > 0 ? max : (el.classList && el.classList.contains('de-m') ? 59 : 23);
+  const next = sanitizeTimePart(el.value, lim);
+  if (next !== String(el.value == null ? '' : el.value)) el.value = next;
+  return next;
+}
+function normalizeTimeValuePair(hRaw, mRaw) {
+  const def = defDueTime();
+  const defs = (TS.isValidTimeStr(def) ? def : '17:00').split(':');
+  const hv = String(hRaw == null ? '' : hRaw).trim();
+  const mv = String(mRaw == null ? '' : mRaw).trim();
+  if (!hv && !mv) return { allDay: true, h: null, m: null, time: null };
+  const h = pad2(clampInt(hv || defs[0], 0, 23, 0));
+  const m = pad2(clampInt(mv || defs[1], 0, 59, 0));
+  return { allDay: false, h, m, time: `${h}:${m}` };
 }
 function offsetParts(min) {
   const v = Math.max(0, Math.round(Number(min) || 0));
@@ -1452,11 +1481,14 @@ function parsedChipHTML(chip) {
   const aria = `取消识别：${label}`;
   return `<span class="parse-chip add-pill" aria-label="${esc(label)}">${ico(icons[kind] || 'info', 'ic ic-12')}<span>${esc(label)}</span><button type="button" class="ib ib-sm pill-clear" data-act="parse-clear" data-kind="${esc(kind)}" aria-label="${esc(aria)}" title="${esc(aria)}">${ico('close', 'ic ic-12')}</button></span>`;
 }
-function manualDueChipHTML(opts) {
-  const timePart = opts.dueTime ? ` ${opts.dueTime}` : ' 全天';
-  return `<span class="parse-chip add-pill" aria-label="截止日期"><svg class="ic ic-12" aria-hidden="true"><use href="#i-calendar"/></svg><span>截止 ${esc(dueLabel(opts.due) + timePart)}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="due" aria-label="清除截止日期" title="清除截止日期">${ico('close', 'ic ic-12')}</button></span>`;
+function chipScopeAttr(scope) {
+  return scope === 'mini' ? ' data-scope="mini"' : '';
 }
-function manualRemindChipHTML(opts) {
+function manualDueChipHTML(opts, scope) {
+  const timePart = opts.dueTime ? ` ${opts.dueTime}` : ' 全天';
+  return `<span class="parse-chip add-pill" aria-label="截止日期"><svg class="ic ic-12" aria-hidden="true"><use href="#i-calendar"/></svg><span>截止 ${esc(dueLabel(opts.due) + timePart)}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="due"${chipScopeAttr(scope)} aria-label="清除截止日期" title="清除截止日期">${ico('close', 'ic ic-12')}</button></span>`;
+}
+function manualRemindChipHTML(opts, scope) {
   const remOn = opts.due ? (opts.remindOffsetMin != null || !!opts.remindAt) : !!opts.remindAt;
   if (!remOn) return '';
   let remLabel;
@@ -1465,23 +1497,23 @@ function manualRemindChipHTML(opts) {
     remLabel = eff ? `提醒 ${dtLabel(eff)}` : `提醒 ${formatOffsetLabel(opts.remindOffsetMin)}（已过）`;
   } else if (opts.remindAt) remLabel = `提醒 ${dtLabel(opts.remindAt)}`;
   else remLabel = '提醒';
-  return `<span class="parse-chip add-pill" aria-label="提醒"><svg class="ic ic-12" aria-hidden="true"><use href="#i-bell"/></svg><span>${esc(remLabel)}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="remind" aria-label="清除提醒" title="清除提醒">${ico('close', 'ic ic-12')}</button></span>`;
+  return `<span class="parse-chip add-pill" aria-label="提醒"><svg class="ic ic-12" aria-hidden="true"><use href="#i-bell"/></svg><span>${esc(remLabel)}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="remind"${chipScopeAttr(scope)} aria-label="清除提醒" title="清除提醒">${ico('close', 'ic ic-12')}</button></span>`;
 }
-function manualRepeatChipHTML(opts) {
+function manualRepeatChipHTML(opts, scope) {
   if (!opts.repeat || opts.repeat === 'none') return '';
-  return `<span class="parse-chip add-pill" aria-label="重复"><svg class="ic ic-12" aria-hidden="true"><use href="#i-repeat"/></svg><span>重复 ${esc(repeatLabelOf(opts.repeat, opts.repeatRule))}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="repeat" aria-label="清除重复" title="清除重复">${ico('close', 'ic ic-12')}</button></span>`;
+  return `<span class="parse-chip add-pill" aria-label="重复"><svg class="ic ic-12" aria-hidden="true"><use href="#i-repeat"/></svg><span>重复 ${esc(repeatLabelOf(opts.repeat, opts.repeatRule))}</span><button type="button" class="ib ib-sm pill-clear" data-act="add-clear" data-key="repeat"${chipScopeAttr(scope)} aria-label="清除重复" title="清除重复">${ico('close', 'ic ic-12')}</button></span>`;
 }
-function addPillsHTML(raw, opts) {
+function addPillsHTML(raw, opts, scope) {
   const base = opts || emptyAddOpts();
   const eff = effectiveAddOptions(raw, base);
   const chipsByKind = {};
   for (const c of eff.chips) if (c && c.kind && !chipsByKind[c.kind]) chipsByKind[c.kind] = c;
   const pills = [];
-  if (eff.manualDue) pills.push(manualDueChipHTML(base));
+  if (eff.manualDue) pills.push(manualDueChipHTML(base, scope));
   else if (chipsByKind.due) pills.push(parsedChipHTML(chipsByKind.due));
-  if (eff.manualRemind) pills.push(manualRemindChipHTML(base));
+  if (eff.manualRemind) pills.push(manualRemindChipHTML(base, scope));
   else if (chipsByKind.remind) pills.push(parsedChipHTML(chipsByKind.remind));
-  if (eff.manualRepeat) pills.push(manualRepeatChipHTML(base));
+  if (eff.manualRepeat) pills.push(manualRepeatChipHTML(base, scope));
   else if (chipsByKind.repeat) pills.push(parsedChipHTML(chipsByKind.repeat));
   if (chipsByKind.important) pills.push(parsedChipHTML(chipsByKind.important));
   if (chipsByKind.list) pills.push(parsedChipHTML(chipsByKind.list));
@@ -1525,7 +1557,7 @@ function renderAddPreview() {
   }
   const mbox = $('miniAddPreview');
   if (mbox) {
-    const mhtml = addPillsHTML(miniInput ? miniInput.value : '', miniAddOpts);
+    const mhtml = addPillsHTML(miniInput ? miniInput.value : '', miniAddOpts, 'mini');
     mbox.innerHTML = mhtml;
     mbox.classList.toggle('hidden', !mhtml);
   }
@@ -2189,6 +2221,7 @@ function dueEditorInner(t, compact) {
       <button type="button" class="chip-btn de-allday ${t.dueDate && !t.dueTime ? 'is-on' : ''}" data-act="due-clear-time" data-id="${id}" ${disabled ? 'disabled' : ''} aria-pressed="${!!(t.dueDate && !t.dueTime)}">全天</button>
     </div>
     ${t.dueDate && !t.dueTime ? '<div class="ed-hint">全天任务按当天 23:59 截止</div>' : (!t.dueDate ? '<div class="ed-hint">先选择日期，再设置时间</div>' : '')}
+    ${t.dueDate && !dueCalOpen ? `<div class="de-cal-foot"><button type="button" class="de-clear link-btn" data-act="due-clear" data-id="${id}">清除日期</button></div>` : ''}
     ${dueCalOpen ? dueCalHTML(t) : ''}`;
 }
 function openDueEditor(taskId, anchorEl) {
@@ -2216,26 +2249,22 @@ function applyDueTimeInput(el) {
   const t = getTask(id); if (!t || !t.dueDate) return;
   const hEl = box.querySelector('[data-act="due-h"]');
   const mEl = box.querySelector('[data-act="due-m"]');
-  const hv = hEl ? String(hEl.value).trim() : '';
-  const mv = mEl ? String(mEl.value).trim() : '';
-  if (!hv || !mv) {
-    updateTask(t.id, { dueTime: null });
-    if (hEl) hEl.value = '';
-    if (mEl) mEl.value = '';
-  } else {
-    const h = pad2(clampInt(hv, 0, 23, 0));
-    const mm = pad2(clampInt(mv, 0, 59, 0));
-    updateTask(t.id, { dueTime: `${h}:${mm}` });
-    if (hEl) hEl.value = h;
-    if (mEl) mEl.value = mm;
-  }
+  const rawH = hEl ? sanitizeTimePart(hEl.value, 23) : '';
+  const rawM = mEl ? sanitizeTimePart(mEl.value, 59) : '';
+  const pair = normalizeTimeValuePair(rawH, rawM);
+  updateTask(t.id, { dueTime: pair.time });
+  if (hEl) hEl.value = pair.h || '';
+  if (mEl) mEl.value = pair.m || '';
   renderSidebar(); renderHeader(); renderTasks(); renderFooter(); renderMini();
   if (selectedId === t.id && detailEditor === 'due') syncDetailRowValues(t);
-  const pop = document.querySelector('.ed-pop[data-due-editor]');
-  if (pop && String(pop.dataset.edId) === String(t.id)) {
-    const adBtn = pop.querySelector('.de-allday');
-    if (adBtn) adBtn.classList.toggle('is-on', !t.dueTime);
+  const adBtn = box.querySelector('.de-allday');
+  if (adBtn) {
+    const on = !t.dueTime;
+    adBtn.classList.toggle('is-on', on);
+    adBtn.setAttribute('aria-pressed', String(on));
   }
+  const hint = box.querySelector('.ed-hint');
+  if (hint) hint.textContent = !t.dueDate ? '先选择日期，再设置时间' : (!t.dueTime ? '全天任务按当天 23:59 截止' : '');
 }
 function setDueDay(id, date) {
   const t = getTask(id); if (!t) return;
@@ -2253,7 +2282,9 @@ function setDueDay(id, date) {
 function clearDueTime(id) {
   const t = getTask(id); if (!t) return;
   if (!t.dueDate) return;
-  updateTask(id, { dueTime: null });
+  // 「全天」是开关：已选全天时再次点击取消全天，恢复设置里的默认截止时间
+  if (t.dueTime) updateTask(id, { dueTime: null });
+  else updateTask(id, { dueTime: defaultDueTimeFor(t.dueDate) });
   refreshDueEditors(t, true);
 }
 function clearDue(id) {
@@ -2277,7 +2308,7 @@ function remindEditorInner(t) {
   const id = esc(t.id);
   if (t.dueDate) {
     const off = t.remindOffsetMin != null ? t.remindOffsetMin : (t.remindAt ? TS.deriveRemindOffset(t) : null);
-    const parts = off === 0 ? { n: 1, unit: 'hour' } : (off != null ? offsetParts(off) : { n: 1, unit: 'hour' });
+    const parts = off === 0 ? { n: 1, unit: 'hour' } : (off != null ? offsetParts(off) : defaultRemindParts());
     const unitOpts = REMIND_EDITOR_UNITS.map((u) => `<option value="${u.id}" ${u.id === parts.unit ? 'selected' : ''}>${u.label}</option>`).join('');
     const presets = REMIND_PRESETS.map((p) => `<button type="button" class="chip-btn ${off === p.min ? 'is-on' : ''}" data-act="remind-preset" data-id="${id}" data-min="${p.min}" aria-pressed="${off === p.min}">${p.label}</button>`).join('');
     const effective = off != null && Number.isFinite(dueStamp(t)) ? TS.safeRemindAt(dueStamp(t), off, Date.now()) : null;
@@ -2386,8 +2417,10 @@ function applyRemindTimeInput(el) {
   if (!draft.date) return;
   const hEl = box.querySelector('[data-act="remind-h"]');
   const mEl = box.querySelector('[data-act="remind-m"]');
-  const hv = hEl ? String(hEl.value).trim() : '';
-  const mv = mEl ? String(mEl.value).trim() : '';
+  const hv = hEl ? sanitizeTimePart(hEl.value, 23) : '';
+  const mv = mEl ? sanitizeTimePart(mEl.value, 59) : '';
+  if (hEl) hEl.value = hv;
+  if (mEl) mEl.value = mv;
   const ok = applyAbsoluteReminderInput(t, draft.date, hv, mv);
   if (!ok) {
     showToast('提醒时间需晚于当前时间');
@@ -2483,7 +2516,7 @@ function addRemindPanelHTML() {
   const idAttr = '';
   if (addOpts.due) {
     const off = addOpts.remindOffsetMin;
-    const parts = off === 0 ? { n: 1, unit: 'hour' } : (off != null ? offsetParts(off) : { n: 1, unit: 'hour' });
+    const parts = off === 0 ? { n: 1, unit: 'hour' } : (off != null ? offsetParts(off) : defaultRemindParts());
     const unitOpts = REMIND_EDITOR_UNITS.map((u) => `<option value="${u.id}" ${u.id === parts.unit ? 'selected' : ''}>${u.label}</option>`).join('');
     const presets = REMIND_PRESETS.map((p) => `<button type="button" class="chip-btn ${off === p.min ? 'is-on' : ''}" data-act="ao-remind-preset" data-min="${p.min}" aria-pressed="${off === p.min}">${p.label}</button>`).join('');
     const eff = addEffectiveRemindAt();
@@ -2597,6 +2630,23 @@ function clearAddOption(key) {
   if (!$('addOptions').classList.contains('hidden')) renderAddOptions();
   renderAddPreview();
 }
+function clearMiniAddOption(key) {
+  if (key === 'due') {
+    miniAddOpts.due = null; miniAddOpts.dueTime = null; miniAddOpts.allDay = false;
+    miniAddOpts.remindOffsetMin = null; miniAddOpts.remindAt = null;
+    miniCalOpen = false;
+    syncMiniRemindDraftFromOpts();
+  } else if (key === 'remind') {
+    miniAddOpts.remindOffsetMin = null; miniAddOpts.remindAt = null;
+    syncMiniRemindDraftFromOpts();
+  } else if (key === 'repeat') {
+    miniAddOpts.repeat = 'none';
+    miniAddOpts.repeatRule = { interval: 1, unit: 'day' };
+  }
+  const pop = document.querySelector('.ed-pop[data-add-ed]');
+  if (pop) refreshMiniAddPopup();
+  renderAddPreview();
+}
 function handleAddDueDay(date) {
   if (!TS.isValidDateStr(date)) return;
   addOpts.due = date;
@@ -2613,19 +2663,17 @@ function handleAddDueTimeChange(el) {
   if (!box) return;
   const hEl = box.querySelector('[data-act="ao-due-h"]');
   const mEl = box.querySelector('[data-act="ao-due-m"]');
-  const hv = hEl ? String(hEl.value).trim() : '';
-  const mv = mEl ? String(mEl.value).trim() : '';
-  if (!hv || !mv) {
-    addOpts.dueTime = null; addOpts.allDay = true;
-    if (hEl) hEl.value = '';
-    if (mEl) mEl.value = '';
-  } else {
-    const h = pad2(clampInt(hv, 0, 23, 0));
-    const mm = pad2(clampInt(mv, 0, 59, 0));
-    addOpts.dueTime = `${h}:${mm}`;
-    addOpts.allDay = false;
-    if (hEl) hEl.value = h;
-    if (mEl) mEl.value = mm;
+  const hv = hEl ? sanitizeTimePart(hEl.value, 23) : '';
+  const mv = mEl ? sanitizeTimePart(mEl.value, 59) : '';
+  const pair = normalizeTimeValuePair(hv, mv);
+  addOpts.dueTime = pair.time;
+  addOpts.allDay = pair.allDay;
+  if (hEl) hEl.value = pair.h || '';
+  if (mEl) mEl.value = pair.m || '';
+  const adBtn = box.querySelector('[data-act="ao-all-day"]');
+  if (adBtn) {
+    adBtn.classList.toggle('is-on', pair.allDay);
+    adBtn.setAttribute('aria-pressed', String(pair.allDay));
   }
   renderAddPreview();
 }
@@ -2658,8 +2706,10 @@ function handleAddRemindTimeChange(el) {
   if (!box) return;
   const hEl = box.querySelector('[data-act="ao-remind-h"]');
   const mEl = box.querySelector('[data-act="ao-remind-m"]');
-  const hv = hEl ? String(hEl.value).trim() : '';
-  const mv = mEl ? String(mEl.value).trim() : '';
+  const hv = hEl ? sanitizeTimePart(hEl.value, 23) : '';
+  const mv = mEl ? sanitizeTimePart(mEl.value, 59) : '';
+  if (hEl) hEl.value = hv;
+  if (mEl) mEl.value = mv;
   const prevH = addRemind.h, prevM = addRemind.m;
   addRemind.h = hv; addRemind.m = mv;
   if (!applyAddAbsoluteReminder()) {
@@ -2731,7 +2781,7 @@ function miniDuePanelHTML() {
 function miniRemindPanelHTML() {
   if (miniAddOpts.due) {
     const off = miniAddOpts.remindOffsetMin;
-    const parts = off === 0 ? { n: 1, unit: 'hour' } : (off != null ? offsetParts(off) : { n: 1, unit: 'hour' });
+    const parts = off === 0 ? { n: 1, unit: 'hour' } : (off != null ? offsetParts(off) : defaultRemindParts());
     const unitOpts = REMIND_EDITOR_UNITS.map((u) => `<option value="${u.id}" ${u.id === parts.unit ? 'selected' : ''}>${u.label}</option>`).join('');
     const presets = REMIND_PRESETS.map((p) => `<button type="button" class="chip-btn ${off === p.min ? 'is-on' : ''}" data-act="mini-remind-preset" data-min="${p.min}" aria-pressed="${off === p.min}">${p.label}</button>`).join('');
     const eff = effectiveRemindAtFor(miniAddOpts);
@@ -3286,7 +3336,7 @@ function behaviorSettingsHTML(s) {
         <input class="st-num" type="number" min="1" max="999" value="${s.defaultRemind.n}" data-set="def-rem-n" aria-label="默认提醒提前量">
         <select class="st-select" data-set="def-rem-unit" aria-label="默认提醒时间单位">${UPCOMING_UNITS.map((u) => `<option value="${u.id}" ${s.defaultRemind.unit === u.id ? 'selected' : ''}>${u.label}</option>`).join('')}</select>
         <span>提醒</span></div>
-      <div class="st-hint">设置截止日期时默认填入该时间；若默认时间当天已过，则自动退回「全天」。</div>
+      <div class="st-hint">选择截止日期时预填该时间；设置提醒时按默认提醒预填，均可在编辑器中修改。</div>
     </div>`;
 }
 function dataSettingsHTML() {
@@ -4744,14 +4794,33 @@ function handleDetailEdit(field) {
   }
 }
 function focusAddInput() {
-  if (miniMode) {
-    if (miniDetail) { miniDetail = false; renderMini(); }
-    const mi = $('miniAddInput');
-    if (mi) mi.focus();
-  } else {
-    const ai = $('addInput');
-    if (ai) ai.focus();
-  }
+  // 全局快捷键唤起添加框时，先收起挡在前面的浮层，避免聚焦到被遮住的输入框。
+  try { closeMenu(); } catch (_) { /* 忽略 */ }
+  try { closeAddOptions(); } catch (_) { /* 忽略 */ }
+  try {
+    const sm = $('settingsMask');
+    if (sm && !sm.classList.contains('hidden')) closeSettings();
+  } catch (_) { /* 忽略 */ }
+  try { if (typeof closeCommandPalette === 'function') closeCommandPalette(); } catch (_) { /* 忽略 */ }
+  const applyFocus = () => {
+    if (miniMode) {
+      if (miniDetail) { miniDetail = false; renderMini(); }
+      const mi = $('miniAddInput');
+      if (mi) { try { mi.focus(); } catch (_) { /* 忽略 */ } }
+    } else {
+      const ai = $('addInput');
+      if (ai) { try { ai.focus(); } catch (_) { /* 忽略 */ } }
+    }
+  };
+  applyFocus();
+  // 窗口从托盘/最小化恢复时焦点会晚一步到位，延迟补一次聚焦。
+  setTimeout(() => {
+    if (!state) return;
+    const target = miniMode ? $('miniAddInput') : $('addInput');
+    if (target && document.activeElement !== target && document.visibilityState !== 'hidden') {
+      try { target.focus(); } catch (_) { /* 忽略 */ }
+    }
+  }, 80);
 }
 function openTaskDetail(id) {
   const t = getTask(id); if (!t) return;
@@ -5457,7 +5526,10 @@ async function handleAction(el, ev) {
       break;
     }
     case 'add-tool': showAddOptions(ds.add); break;
-    case 'add-clear': clearAddOption(ds.key); break;
+    case 'add-clear':
+      if (ds.scope === 'mini') clearMiniAddOption(ds.key);
+      else clearAddOption(ds.key);
+      break;
     case 'parse-clear': {
       const kind = ds.kind;
       if (['due', 'remind', 'repeat', 'important', 'list'].includes(kind)) {
@@ -5480,14 +5552,16 @@ async function handleAction(el, ev) {
     case 'ao-day': handleAddDueDay(ds.date); break;
     case 'ao-clear': {
       addOpts.due = null; addOpts.dueTime = null; addOpts.allDay = false;
-      if (addOpts.remindOffsetMin != null) addOpts.remindOffsetMin = null;
+      addOpts.remindOffsetMin = null; addOpts.remindAt = null;
+      addRemind = { date: null, h: null, m: null, _init: false };
       addOptsCalOpen = false;
       renderAddOptions(); renderAddPreview();
       break;
     }
     case 'ao-all-day':
       if (!addOpts.due) break;
-      addOpts.dueTime = null; addOpts.allDay = true;
+      if (addOpts.dueTime) { addOpts.dueTime = null; addOpts.allDay = true; }
+      else { addOpts.dueTime = defaultDueTimeFor(addOpts.due); addOpts.allDay = false; }
       renderAddOptions(); renderAddPreview();
       break;
     case 'ao-remind-preset':
@@ -5595,14 +5669,16 @@ async function handleAction(el, ev) {
     }
     case 'mini-clear':
       miniAddOpts.due = null; miniAddOpts.dueTime = null; miniAddOpts.allDay = false;
-      if (miniAddOpts.remindOffsetMin != null) miniAddOpts.remindOffsetMin = null;
+      miniAddOpts.remindOffsetMin = null; miniAddOpts.remindAt = null;
       miniCalOpen = false;
+      syncMiniRemindDraftFromOpts();
       refreshMiniAddDue();
       renderAddPreview();
       break;
     case 'mini-all-day':
       if (!miniAddOpts.due) break;
-      miniAddOpts.dueTime = null; miniAddOpts.allDay = true;
+      if (miniAddOpts.dueTime) { miniAddOpts.dueTime = null; miniAddOpts.allDay = true; }
+      else { miniAddOpts.dueTime = defaultDueTimeFor(miniAddOpts.due); miniAddOpts.allDay = false; }
       refreshMiniAddDue();
       renderAddPreview();
       break;
@@ -6414,6 +6490,11 @@ function handleShortcut(e) {
   /* 输入控件内：只处理特定的输入框回车，不触发任务快捷键 */
   if (isEditableElement(tgt)) {
     if (key === 'Enter' && !e.isComposing && tgt) {
+      if (tgt.classList && tgt.classList.contains('de-tnum')) {
+        e.preventDefault();
+        tgt.blur();
+        return;
+      }
       if (tgt.id === 'dStepInput') {
         e.preventDefault();
         const val = tgt.value.trim();
@@ -6833,7 +6914,9 @@ function bindEvents() {
   /* ---------- 输入事件 ---------- */
   document.addEventListener('input', (e) => {
     const el = e.target;
-    if (!el || !el.id) return;
+    if (!el) return;
+    if (el.classList && el.classList.contains('de-tnum')) sanitizeTimeInputEl(el);
+    if (!el.id) return;
     if (el.id === 'dTitle' && selectedId) {
       autoGrow(el);
       const v = el.value;
@@ -6933,19 +7016,17 @@ function bindEvents() {
       if (!box) return;
       const hEl = box.querySelector('[data-act="mini-due-h"]');
       const mEl = box.querySelector('[data-act="mini-due-m"]');
-      const hv = hEl ? String(hEl.value).trim() : '';
-      const mv = mEl ? String(mEl.value).trim() : '';
-      if (!hv || !mv) {
-        miniAddOpts.dueTime = null; miniAddOpts.allDay = true;
-        if (hEl) hEl.value = '';
-        if (mEl) mEl.value = '';
-      } else {
-        const h = pad2(clampInt(hv, 0, 23, 0));
-        const mm = pad2(clampInt(mv, 0, 59, 0));
-        miniAddOpts.dueTime = `${h}:${mm}`;
-        miniAddOpts.allDay = false;
-        if (hEl) hEl.value = h;
-        if (mEl) mEl.value = mm;
+      const hv = hEl ? sanitizeTimePart(hEl.value, 23) : '';
+      const mv = mEl ? sanitizeTimePart(mEl.value, 59) : '';
+      const pair = normalizeTimeValuePair(hv, mv);
+      miniAddOpts.dueTime = pair.time;
+      miniAddOpts.allDay = pair.allDay;
+      if (hEl) hEl.value = pair.h || '';
+      if (mEl) mEl.value = pair.m || '';
+      const adBtn = box.querySelector('[data-act="mini-all-day"]');
+      if (adBtn) {
+        adBtn.classList.toggle('is-on', pair.allDay);
+        adBtn.setAttribute('aria-pressed', String(pair.allDay));
       }
       renderAddPreview();
       return;
@@ -6970,8 +7051,10 @@ function bindEvents() {
       if (!box) return;
       const hEl = box.querySelector('[data-act="mini-remind-h"]');
       const mEl = box.querySelector('[data-act="mini-remind-m"]');
-      const hv = hEl ? String(hEl.value).trim() : '';
-      const mv = mEl ? String(mEl.value).trim() : '';
+      const hv = hEl ? sanitizeTimePart(hEl.value, 23) : '';
+      const mv = mEl ? sanitizeTimePart(mEl.value, 59) : '';
+      if (hEl) hEl.value = hv;
+      if (mEl) mEl.value = mv;
       const draft = ensureMiniRemindDraft();
       const prevH = draft.h, prevM = draft.m;
       draft.h = hv; draft.m = mv;
@@ -7171,6 +7254,16 @@ function bindEvents() {
       return;
     }
     if (!dragId) return;
+    const overTrash = e.target.closest && e.target.closest('#btnTrash');
+    if (overTrash) {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      document.querySelectorAll('.list-item.list-drop').forEach((x) => x.classList.remove('list-drop'));
+      document.querySelectorAll('.drop-target, .step-drop-target').forEach((x) => x.classList.remove('drop-target', 'step-drop-target'));
+      overTrash.classList.add('trash-drop');
+      return;
+    }
+    document.querySelectorAll('#btnTrash.trash-drop').forEach((x) => x.classList.remove('trash-drop'));
     const overList = e.target.closest && e.target.closest('.list-item');
     if (overList && overList.dataset.list) {
       e.preventDefault();
@@ -7246,6 +7339,15 @@ function bindEvents() {
     }
     if (!dragId) return;
     const dragged = dragId;
+    const dropTrashEl = e.target.closest && e.target.closest('#btnTrash');
+    if (dropTrashEl) {
+      e.preventDefault();
+      dragId = null;
+      document.querySelectorAll('.dragging, .drop-target, .step-drop-target, .list-drop, .trash-drop').forEach((x) => x.classList.remove('dragging', 'drop-target', 'step-drop-target', 'list-drop', 'trash-drop'));
+      if (getTask(dragged)) deleteTask(dragged);
+      else renderTasks();
+      return;
+    }
     const dropListEl = e.target.closest && e.target.closest('.list-item');
     if (dropListEl && dropListEl.dataset.list) {
       e.preventDefault();
@@ -7319,8 +7421,8 @@ function bindEvents() {
   document.addEventListener('dragend', () => {
     dragId = null; dragStep = null; listDragId = null;
     clearStepPlaceholder();
-    document.querySelectorAll('.dragging, .drop-target, .step-drop-target, .step-dragging, .step-drop, .step-into-target, .step-out-target, .list-dragging, .list-drop')
-      .forEach((x) => x.classList.remove('dragging', 'drop-target', 'step-drop-target', 'step-dragging', 'step-drop', 'step-into-target', 'step-out-target', 'list-dragging', 'list-drop'));
+    document.querySelectorAll('.dragging, .drop-target, .step-drop-target, .step-dragging, .step-drop, .step-into-target, .step-out-target, .list-dragging, .list-drop, .trash-drop')
+      .forEach((x) => x.classList.remove('dragging', 'drop-target', 'step-drop-target', 'step-dragging', 'step-drop', 'step-into-target', 'step-out-target', 'list-dragging', 'list-drop', 'trash-drop'));
     document.querySelectorAll('#wsBox.drag, #detail.drag, #miniDetailInner.drag').forEach((z) => z.classList.remove('drag'));
     renderTasks();
   });
