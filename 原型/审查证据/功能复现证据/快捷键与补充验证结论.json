@@ -1,0 +1,103 @@
+{
+ "note": "快捷键对照与补充验证的原始输出。ctrl* 为页面内派发带 ctrlKey 的 keydown（真实 sendInputEvent 在 xvfb 下不传递 control 修饰键，故不采用）；modal_keys 为真实按键事件。",
+ "ctrl": {
+  "A_expanded_ctrlF": {
+   "before": "BODY",
+   "after": "searchInput"
+  },
+  "B_expanded_ctrlN": {
+   "before": "BODY",
+   "after": "addInput"
+  },
+  "C_collapsed_ctrlF": {
+   "before": "BODY",
+   "after": "BODY",
+   "sidebarStillCollapsed": true,
+   "searchDisplay": "none"
+  },
+  "C2_collapsed_clickSearchIcon": {
+   "sidebarExpanded": true,
+   "focus": "searchInput"
+  },
+  "D_mini_ctrlN": {
+   "before": "BODY",
+   "after": "BODY",
+   "miniAddInputExists": true
+  },
+  "D2_mini_ctrlF": {
+   "before": "BODY",
+   "after": "BODY"
+  },
+  "F_deleteKey_noSelection": {
+   "modal": false,
+   "tasks": 4
+  }
+ },
+ "misc": {
+  "tz": "Asia/Shanghai",
+  "dueStamp": {
+   "withTime": "Sun Dec 27 2026 09:00:00",
+   "noTime": "Sun Dec 27 2026 23:59:00"
+  },
+  "fileUrl": {
+   "space": "file:///C:\\My%20Docs\\a%20b.docx",
+   "hash": "file:///C:\\dir\\a%23b.txt",
+   "cn": "file:///D:\\项目\\文档%20v2\\方案.docx",
+   "unc": "file://server/share/x.xlsx"
+  },
+  "excel": {
+   "headers": [
+    "完成情况",
+    "是否星标（重要）",
+    "待办标题",
+    "步骤",
+    "添加日期",
+    "截至日期",
+    "重复状态",
+    "所属列表",
+    "备注",
+    "工作区目录\\文件"
+   ],
+   "dueCell": "2026-12-27",
+   "remindColumn": false,
+   "completedAtColumn": false
+  },
+  "todaydone": {
+   "bigCards": 1,
+   "emptyHidden": true,
+   "emptyText": ""
+  }
+ },
+ "tmp_leftover": {
+  "afterSave": {
+   "saved": "x"
+  },
+  "tmpExists": false,
+  "files": [
+   "data.json",
+   "instance.pid",
+   "launch.log"
+  ]
+ },
+ "modal_real_key_events": [
+  [
+   "E1 模态打开时焦点",
+   "BODY"
+  ],
+  [
+   "E2 模态内按 Enter",
+   {
+    "modalOpen": true,
+    "tasks": 4
+   }
+  ],
+  [
+   "E3 再按 Escape",
+   {
+    "modalOpen": false,
+    "tasks": 4
+   }
+  ]
+ ],
+ "invalid_real_key_control_group": "CTRLCHECK 的 A/B 两组正向对照同样失效（页面收到的 keydown 不带 ctrl 标志），说明真实按键手段在本环境不可用于修饰键，相关结果已弃用"
+}

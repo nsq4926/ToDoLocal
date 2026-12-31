@@ -1,0 +1,983 @@
+{
+  "phase": "main",
+  "tmpData": "/tmp/todo-audit-main-824646",
+  "dataFile": "/tmp/todo-audit-main-824646/data/data.json",
+  "electron": "45.3.2",
+  "platform": "linux",
+  "steps": [
+    {
+      "name": "T:01-boot-defaults",
+      "data": {
+        "view": "upcoming",
+        "pageTitle": "即将到期",
+        "pageSub": "未来 3 天内到期（可在设置中调整）",
+        "tasks": 4,
+        "cards": [
+          "欢迎使用 To Do 本地版",
+          "点击左侧圆圈即可完成任务"
+        ],
+        "settingsKeys": [
+          "theme",
+          "collapsed",
+          "sort",
+          "showCompleted",
+          "miniMode",
+          "upcoming",
+          "trayList",
+          "defaultDueTime",
+          "defaultRemind"
+        ],
+        "sort": "manual",
+        "miniMode": false
+      }
+    },
+    {
+      "name": "T:02a-repeat-monthly-end-of-month",
+      "data": {
+        "originalDue": "2026-01-31",
+        "nextDue": "2026-03-03",
+        "thirdDue": "2026-04-03",
+        "nextDueTime": null,
+        "remindBefore": "2026-01-31 09:00(本地)",
+        "remindAfter": "Tue Mar 03 2026 09:00:00"
+      }
+    },
+    {
+      "name": "T:02b-repeat-late-completion-dueTime-lost",
+      "data": {
+        "completedOn": "2026-12-26",
+        "oldDue": "2026-12-21",
+        "nextDue": "2026-12-22",
+        "nextDueTime": null,
+        "srcDueTime": "09:00",
+        "nextAlreadyOverdue": true,
+        "daysPastDue": 4,
+        "toast": "已完成"
+      }
+    },
+    {
+      "name": "T:02c-repeat-no-due-date",
+      "data": {
+        "nextDue": "2026-12-27",
+        "expected": "2026-12-27",
+        "match": true,
+        "nextRemind": null
+      }
+    },
+    {
+      "name": "T:03a-steps-all-done-not-complete",
+      "data": {
+        "steps": [
+          true,
+          true
+        ],
+        "taskCompleted": false,
+        "chip": "步骤 2/2"
+      }
+    },
+    {
+      "name": "T:03b-single-step-completes-task",
+      "data": {
+        "taskCompleted": true,
+        "completedAtSet": true
+      }
+    },
+    {
+      "name": "T:03c-uncomplete-loses-step-progress",
+      "data": {
+        "before": [
+          true,
+          false
+        ],
+        "afterComplete": [
+          true,
+          true
+        ],
+        "afterUncomplete": [
+          true,
+          true
+        ],
+        "taskCompletedNow": false
+      }
+    },
+    {
+      "name": "T:03d-single-step-complete-no-toast",
+      "data": {
+        "completed": true,
+        "toastText": "",
+        "toastShown": false
+      }
+    },
+    {
+      "name": "T:03e-excel-completion-column",
+      "data": {
+        "two": "2/2",
+        "half": "2/1",
+        "done": "1/1",
+        "uiChip": "步骤 2/2"
+      }
+    },
+    {
+      "name": "T:04a-reminder-without-due-is-in-past",
+      "data": {
+        "editorDefault": {
+          "n": "1",
+          "unit": "hour"
+        },
+        "remindAt": "Fri Dec 25 2026 19:40:49",
+        "inPast": true,
+        "hoursAgo": 24,
+        "label": "提醒 12月25日 19:40"
+      }
+    },
+    {
+      "name": "T:04b-addbox-default-reminder-today-in-past",
+      "data": {
+        "quickChips": 0,
+        "dueDate": "2026-12-26",
+        "dueTime": "17:00",
+        "remindAt": "Fri Dec 25 2026 17:00:00",
+        "inPast": true,
+        "remindedBeforeTick": false,
+        "remindedAfterTick": true
+      }
+    },
+    {
+      "name": "T:04c-reminder-burst-one-tick",
+      "data": {
+        "pendingBefore": 3,
+        "firedInSingleTick": 3
+      }
+    },
+    {
+      "name": "T:04d-changing-due-does-not-move-reminder",
+      "data": {
+        "remindBefore": "Mon Jan 04 2027 17:00:00",
+        "remindAfterCalendarMove": "Mon Jan 04 2027 17:00:00",
+        "unchanged": true,
+        "daysBeforeDueAfterMove": 11,
+        "dueAfterContextToday": "2026-12-26",
+        "remindAfterContext": "Mon Jan 04 2027 17:00:00",
+        "reminderNowBeforeDueByDays": -9
+      }
+    },
+    {
+      "name": "T:04f-no-way-to-clear-reminder",
+      "data": {
+        "controls": [
+          "INPUT:rem-n",
+          "SELECT:rem-u"
+        ],
+        "options": [
+          "小时",
+          "天",
+          "周"
+        ],
+        "textHasClear": true,
+        "clearActionElements": 0
+      }
+    },
+    {
+      "name": "T:04g-setting-time-sets-date-today",
+      "data": {
+        "dueDateBefore": null,
+        "dueDateAfter": "2026-12-26",
+        "dueTime": "17:30"
+      }
+    },
+    {
+      "name": "T:05a-reorder-drop-on-blank-not-committed",
+      "data": {
+        "before": [
+          "my4clv5dcdtsc0",
+          "my4clv5d8w2wym",
+          "my4clv5d4qhl60"
+        ],
+        "afterOver": [
+          "my4clv5d8w2wym",
+          "my4clv5d4qhl60",
+          "my4clv5dcdtsc0"
+        ],
+        "afterDrop": [
+          "my4clv5d8w2wym",
+          "my4clv5d4qhl60",
+          "my4clv5dcdtsc0"
+        ],
+        "dragoverPrevented": true,
+        "dropOnBlankPrevented": false,
+        "stateOrder": [
+          "my4clv5dcdtsc0",
+          "my4clv5d8w2wym",
+          "my4clv5d4qhl60"
+        ],
+        "afterNextRender": [
+          "my4clv5dcdtsc0",
+          "my4clv5d8w2wym",
+          "my4clv5d4qhl60"
+        ],
+        "reverts": true
+      }
+    },
+    {
+      "name": "T:05b-cannot-drop-task-on-sidebar-list",
+      "data": {
+        "dragoverPrevented": false,
+        "dropPrevented": false,
+        "taskListAfter": "inbox"
+      }
+    },
+    {
+      "name": "T:05c-smart-view-drag-means-merge",
+      "data": {
+        "targetClass": "task-item step-drop-target",
+        "tasksBefore": 6,
+        "tasksAfter": 5,
+        "modal": {
+          "visible": true,
+          "title": "并入为步骤"
+        },
+        "sourceStillExists": false,
+        "target": {
+          "steps": [
+            "甲任务"
+          ],
+          "dueDate": null,
+          "remindAt": null,
+          "repeat": "none",
+          "important": true,
+          "note": "甲的备注"
+        },
+        "lostFromSource": {
+          "dueDate": "2026-12-29",
+          "remindAt": "2026-12-27T11:40:49.795Z",
+          "repeat": "weekly"
+        }
+      }
+    },
+    {
+      "name": "T:05d-step-out-reindexes-order-in-sorted-view",
+      "data": {
+        "sort": "due",
+        "orderBefore": {
+          "P": 5,
+          "Q": 1,
+          "R": 9
+        },
+        "orderAfter": {
+          "P": 0,
+          "NEW": 1,
+          "Q": 2,
+          "R": 3
+        },
+        "newTaskInherits": {
+          "repeat": "none",
+          "remindAt": false,
+          "dueDate": "2026-12-26"
+        }
+      }
+    },
+    {
+      "name": "T:05e-list-view-bottom-zone-is-merge",
+      "data": {
+        "targetClass": "task-item step-drop-target",
+        "isMergeNotReorder": true
+      }
+    },
+    {
+      "name": "T:06a-search-case-highlight",
+      "data": {
+        "abc": [
+          "Report ABC"
+        ],
+        "REPORT": [
+          "Report ABC"
+        ],
+        "noteMatch": [
+          "Report ABC"
+        ],
+        "stepMatch": [
+          "Report ABC"
+        ],
+        "pinyinOrSynonym": [],
+        "listNameQuery": [
+          "欢迎使用 To Do 本地版",
+          "点击左侧圆圈即可完成任务",
+          "点击任务可添加步骤、提醒、截止日期和备注",
+          "今天已完成的示例任务"
+        ],
+        "highlight": false,
+        "emptyText": "没有找到匹配的任务尝试使用其他关键词，或检查任务标题、步骤和备注。"
+      }
+    },
+    {
+      "name": "T:06b-add-while-searching-vanishes",
+      "data": {
+        "addedTo": "任务",
+        "important": false,
+        "visibleAfterAdd": false,
+        "cardsNow": 0,
+        "toast": "步骤已拖出为新任务"
+      }
+    },
+    {
+      "name": "T:06c-esc-order",
+      "data": {
+        "start": {
+          "selected": true,
+          "search": "任务"
+        },
+        "afterFirstEsc": {
+          "selected": false,
+          "search": "任务"
+        },
+        "afterSecondEsc": {
+          "selected": false,
+          "search": ""
+        }
+      }
+    },
+    {
+      "name": "T:06d-ctrl-f-when-collapsed",
+      "data": {
+        "searchDisplayWhenCollapsed": "none",
+        "focusBefore": "addInput",
+        "focusAfterCtrlF": "addInput",
+        "sidebarStillCollapsed": true
+      }
+    },
+    {
+      "name": "T:06e-search-does-not-match-list-name",
+      "data": {
+        "resultsForListNameQuery": 0
+      }
+    },
+    {
+      "name": "T:07a-export-json-contains-runtime-fields",
+      "data": {
+        "keys": [
+          "version",
+          "settings",
+          "lists",
+          "tasks",
+          "__autoStart",
+          "__appInfo"
+        ],
+        "hasAutoStart": true,
+        "hasAppInfo": true,
+        "appInfo": [
+          "version",
+          "dataFile",
+          "appDir",
+          "portable",
+          "packaged",
+          "autoStart",
+          "electron",
+          "elevated"
+        ]
+      }
+    },
+    {
+      "name": "T:07e-unknown-repeat-crashes-render",
+      "data": {
+        "normalizeAccepted": true,
+        "renderAllError": "TypeError: Cannot read properties of undefined (reading 'label')",
+        "partialUI": {
+          "smartNav": 4,
+          "listsNav": 1,
+          "taskList": 2,
+          "pageTitle": "任务"
+        },
+        "laterRenderError": null,
+        "detailError": "TypeError: Cannot read properties of undefined (reading 'label')"
+      }
+    },
+    {
+      "name": "T:07f-unescaped-id-attribute-injection",
+      "data": {
+        "hasOnmouseoverAttr": true,
+        "handlerRan": true,
+        "outer": "<div class=\"task-item  \" data-id=\"x\" onmouseover=\"window.__pwned=1\" data-act=\"select\" draggable=\"true\">\n    <b"
+      }
+    },
+    {
+      "name": "T:08-clear-completed-is-global",
+      "data": {
+        "currentView": "list:l_a",
+        "modalBody": "将永久删除 2 项已完成的任务，无法撤销。",
+        "tasksLeft": [],
+        "otherListTaskDeleted": true
+      }
+    },
+    {
+      "name": "T:09-add-in-todaydone-vanishes",
+      "data": {
+        "view": "todaydone",
+        "addedTo": "任务",
+        "visible": false,
+        "completed": false,
+        "emptyState": "这里还没有任务在上方输入框中添加第一项任务。"
+      }
+    },
+    {
+      "name": "T:10-upcoming-default-order-not-by-due",
+      "data": {
+        "sort": "manual",
+        "displayOrder": [
+          "后天才到期",
+          "今天到期",
+          "已逾期十天"
+        ],
+        "pageSub": "未来 3 天内到期（可在设置中调整）"
+      }
+    },
+    {
+      "name": "T:11-upcoming-completed-task-disappears",
+      "data": {
+        "stillInList": false,
+        "completedSectionHidden": true,
+        "footer": "2 项待办 隐藏已完成",
+        "toast": "已完成"
+      }
+    },
+    {
+      "name": "T:12-add-in-upcoming-due-today-17",
+      "data": {
+        "now": "19:40",
+        "big": {
+          "dueDate": "2026-12-26",
+          "dueTime": "17:00",
+          "overdueClass": true,
+          "remindAt": null
+        },
+        "mini": {
+          "dueDate": "2026-12-26",
+          "dueTime": null,
+          "effectiveDeadline": "23:59"
+        }
+      }
+    },
+    {
+      "name": "T:13-keyboard-focusability",
+      "data": {
+        "taskItemTabIndex": -1,
+        "navItemTabIndex": -1,
+        "contextMenuItemTabIndex": -1,
+        "titleHasTabindex": 0
+      }
+    },
+    {
+      "name": "T:14-time-input-focus-loss",
+      "data": {
+        "dueTime": "10:30",
+        "focusKept": false,
+        "activeAfterChange": "BODY",
+        "inputsRebuilt": true
+      }
+    },
+    {
+      "name": "T:15-addbox-option-indicator-lost",
+      "data": {
+        "afterPickingDue": {
+          "due": "2026-12-27",
+          "remind": "2026-12-26T09:00:00.000Z",
+          "toolsOn": 0
+        },
+        "afterTouchingRemind": {
+          "remind": "2026-12-27T08:00:00.000Z",
+          "remindN": 1,
+          "unit": "hour",
+          "toolsOn": 0
+        },
+        "indicatorText": "添加 提醒（截止前） 截止前 小时天周 相对截止日期计算；无截止日期时相对当前时间。"
+      }
+    },
+    {
+      "name": "T:16-empty-title-allowed-in-detail",
+      "data": {
+        "title": "",
+        "titleLength": 0,
+        "cardHeight": 56,
+        "cardTitleText": "",
+        "inlineEmptyKeepsOld": ""
+      }
+    },
+    {
+      "name": "T:18-copy-carries-repeat-and-reminder",
+      "data": {
+        "copies": 2,
+        "copy": {
+          "repeat": "daily",
+          "sameRemindAt": true,
+          "reminded": false,
+          "stepsDone": [
+            false
+          ]
+        }
+      }
+    },
+    {
+      "name": "T:21-sub-row-noise",
+      "data": {
+        "parts": [
+          "任务",
+          "步骤 0/0",
+          "截止 未设",
+          "提醒 未设"
+        ],
+        "cardHeight": 64,
+        "view": "list:inbox"
+      }
+    },
+    {
+      "name": "T:22-long-title-truncated-no-tooltip",
+      "data": {
+        "overflow": true,
+        "tooltipAttr": null,
+        "cardHeight": 64
+      }
+    },
+    {
+      "name": "T:23-excel-headers",
+      "data": {
+        "headers": [
+          "完成情况",
+          "是否星标（重要）",
+          "待办标题",
+          "步骤",
+          "添加日期",
+          "截至日期",
+          "重复状态",
+          "所属列表",
+          "备注",
+          "工作区目录\\文件"
+        ],
+        "dueCell": "2026-12-30",
+        "hasRemindColumn": false,
+        "hasCompletedAtColumn": false
+      }
+    },
+    {
+      "name": "T:25-mini-capabilities",
+      "data": {
+        "repeatControl": false,
+        "moveToOtherList": false,
+        "listRowIsReadOnly": true,
+        "miniSearchBox": false,
+        "miniSortMenu": false,
+        "miniClearCompleted": false,
+        "contextMenuHasRepeat": false,
+        "contextMenuItems": 8
+      }
+    },
+    {
+      "name": "T:26-sort-is-global",
+      "data": {
+        "sortInOtherList": "due",
+        "perListSortSupported": false
+      }
+    },
+    {
+      "name": "T:30-tray-includes-all-overdue",
+      "data": {
+        "smartCount": 3,
+        "trayTotal": 3,
+        "includesOld": true,
+        "trayTitles": [
+          "三个月前逾期",
+          "欢迎使用 To Do 本地版",
+          "点击左侧圆圈即可完成任务"
+        ]
+      }
+    },
+    {
+      "name": "T:31-step-delete-no-confirm-no-undo",
+      "data": {
+        "stepsAfter": 0,
+        "modalShown": false,
+        "toast": "排序已更新",
+        "undoInToast": false
+      }
+    },
+    {
+      "name": "T:32-default-destination-after-inbox-deleted",
+      "data": {
+        "destination": "购物",
+        "addBoxMentionsList": false,
+        "placeholder": "添加任务",
+        "visibleAfterAdd": true
+      }
+    },
+    {
+      "name": "T:33-completed-task-steps-locked-silently",
+      "data": {
+        "stepDone": true,
+        "toast": "",
+        "toastShown": true
+      }
+    },
+    {
+      "name": "T:34-due-label-no-year",
+      "data": {
+        "lastYear": "12月30日",
+        "nextYear": "1月5日",
+        "overdueDaysShown": "N/A"
+      }
+    },
+    {
+      "name": "T:36-clear-all-resets-settings",
+      "data": {
+        "theme": "blue",
+        "upcomingN": 3,
+        "defaultDueTime": "17:00",
+        "tasks": 0,
+        "domTheme": "blue",
+        "modalBody": "将删除全部任务与自定义列表，恢复到初始状态。此操作无法撤销。"
+      }
+    },
+    {
+      "name": "T:37-view-not-persisted",
+      "data": {
+        "settingsKeys": [
+          "theme",
+          "collapsed",
+          "sort",
+          "showCompleted",
+          "miniMode",
+          "upcoming",
+          "trayList",
+          "defaultDueTime",
+          "defaultRemind"
+        ],
+        "hasView": false,
+        "hasWindowBounds": false
+      }
+    },
+    {
+      "name": "T:38-delete-list-text-and-result",
+      "data": {
+        "modalBody": "确定删除列表「待删」吗？其中的 2 项任务也会一并删除。",
+        "tasksAfter": [],
+        "listsAfter": [
+          "任务"
+        ],
+        "view": "upcoming"
+      }
+    },
+    {
+      "name": "T:39-settings-scope",
+      "data": {
+        "settingsOptions": [
+          "开机自启",
+          "将未来",
+          "内到期的任务自动列入",
+          "菜单顶部显示",
+          "截止时间",
+          "默认提醒",
+          "提前",
+          "提醒"
+        ],
+        "hasCloseToTrayOption": false,
+        "hasQuitButton": false,
+        "hasFontSize": false,
+        "hasLanguage": false,
+        "hasNotificationSetting": false,
+        "hasConfirmToggle": false
+      }
+    },
+    {
+      "name": "T:40-sidebar-double-click-vs-title",
+      "data": {
+        "listRenamedOnDblclick": true,
+        "singleClickTitleEdits": false
+      }
+    },
+    {
+      "name": "T:41-entry-points-more-menu-footer",
+      "data": {
+        "moreMenu": "排序方式 我的顺序 重要性 截止日期 按字母顺序 创建日期 隐藏已完成任务 清除已完成任务 导出到 Excel",
+        "footer": "3 项待办 · 1 项已完成 隐藏已完成 列表选项",
+        "completedSectionHasClearButton": false,
+        "themeInMoreMenu": false,
+        "themeInSettings": true,
+        "exportJsonIn": "设置",
+        "exportExcelIn": "更多菜单"
+      }
+    },
+    {
+      "name": "T:42-mini-todaydone-view",
+      "data": {
+        "bigPanelTodaydoneCards": 1,
+        "miniListText": "已完成1"
+      }
+    },
+    {
+      "name": "T:43-step-to-other-task-no-confirm",
+      "data": {
+        "modalShown": false,
+        "targetSteps": [
+          "要移走的步骤"
+        ],
+        "toast": "步骤已移动到其他任务"
+      }
+    },
+    {
+      "name": "T:44-order-collision-across-lists",
+      "data": {
+        "orders": [
+          "A1:1",
+          "A2:0",
+          "B1:1",
+          "B2:0"
+        ],
+        "smartViewOrderUnderManual": [
+          "A2",
+          "B2",
+          "A1",
+          "B1"
+        ]
+      }
+    },
+    {
+      "name": "T:48-step-out-inherits-repeat-and-reminder",
+      "data": {
+        "tasks": 2,
+        "newTask": {
+          "repeat": "daily",
+          "hasRemindAt": true,
+          "dueDate": "2026-12-27"
+        },
+        "toast": "步骤已拖出为新任务"
+      }
+    },
+    {
+      "name": "T:53-completed-in-important-view-goes-to-section",
+      "data": {
+        "inCompletedSection": false,
+        "completedSectionVisible": true
+      }
+    },
+    {
+      "name": "T:54-delete-task-always-asks",
+      "data": {
+        "modalShown": true,
+        "title": "删除任务",
+        "hasDontAskAgain": false
+      }
+    },
+    {
+      "name": "dblclick-title",
+      "longTitle": {
+        "geo": {
+          "left": 405,
+          "right": 1125,
+          "top": 206,
+          "height": 18.890625,
+          "textLeft": 405,
+          "textRight": 547.65625,
+          "textWidth": 142.65625,
+          "mainLeft": 313,
+          "mainWidth": 940
+        },
+        "afterClick": {
+          "left": 360,
+          "right": 826,
+          "top": 206,
+          "height": 18.890625,
+          "textLeft": 360,
+          "textRight": 502.65625,
+          "textWidth": 142.65625,
+          "mainLeft": 286,
+          "mainWidth": 650
+        },
+        "titleShiftPx": -45,
+        "mainShiftPx": -27,
+        "mainWidthBefore": 940,
+        "mainWidthAfter": 650,
+        "detailClosedThenDblclick": {
+          "inlineEdit": true
+        },
+        "detailOpenThenDblclick": {
+          "inlineEdit": true
+        }
+      },
+      "shortTitleNearTextEnd": {
+        "textWidth": 42,
+        "clickOffsetFromTextLeft": 37,
+        "shiftPx": -45,
+        "firstDblclick": {
+          "inlineEdit": true
+        },
+        "dblclickAgainWithDetailOpen": {
+          "inlineEdit": true
+        }
+      },
+      "shortTitleAtTextStart": {
+        "firstDblclick": {
+          "inlineEdit": true
+        }
+      }
+    },
+    {
+      "name": "modal-open",
+      "note": "modal opened"
+    },
+    {
+      "name": "modal-keyboard",
+      "afterEnter": {
+        "modalStillOpen": true,
+        "tasks": 4
+      },
+      "tabsToReachModalButtons": 19,
+      "focusTrail": [
+        "checkbox",
+        "steps-toggle empty",
+        "ts-part ts-due ",
+        "ts-part ts-remind",
+        "task-star ",
+        "checkbox",
+        "steps-toggle empty",
+        "ts-part ts-due ",
+        "ts-part ts-remind",
+        "task-star ",
+        "checkbox",
+        "steps-toggle empty",
+        "ts-part ts-due ",
+        "ts-part ts-remind",
+        "task-star ",
+        "btnCompletedToggle",
+        "footer-link",
+        "footer-link",
+        "modalCancel"
+      ],
+      "tabAfterThat": {
+        "id": "modalOk",
+        "title": "",
+        "cls": "btn danger"
+      }
+    },
+    {
+      "name": "keyboard",
+      "delKey": {
+        "selectionChangedByArrows": false,
+        "selectedId": "my4clzslx4srgf",
+        "modalFromDeleteKey": true,
+        "modalTitle": "删除任务"
+      },
+      "tabOrderFromClickPoint": [
+        "添加步骤",
+        "点击修改截止日期",
+        "点击修改提醒",
+        "标记为重要",
+        "标记为已完成",
+        "添加步骤",
+        "点击修改截止日期"
+      ]
+    },
+    {
+      "name": "tray-rebuild",
+      "perSixDebouncedEdits": 6,
+      "focusKept": {
+        "typingInDetailTitleKeepsFocus": true
+      }
+    },
+    {
+      "name": "save-failure",
+      "rejections": [
+        "Error invoking remote method 'data:save': Error: EACCES: permission denied, open '/tmp/todo-audit-main-824646/data/data.json.tmp'"
+      ],
+      "toastShown": false,
+      "toastText": "已完成",
+      "modalShown": false,
+      "memoryTitle": "磁盘只读期间的修改",
+      "fileUnchanged": true,
+      "fileHasNewTitle": false
+    },
+    {
+      "name": "data-json-fields",
+      "keys": [
+        "version",
+        "settings",
+        "lists",
+        "tasks",
+        "__appInfo"
+      ],
+      "hasAutoStart": false,
+      "hasAppInfo": true,
+      "appInfoKeys": [
+        "version",
+        "dataFile",
+        "appDir",
+        "portable",
+        "packaged",
+        "autoStart",
+        "electron",
+        "elevated"
+      ]
+    },
+    {
+      "name": "tray-open-task-while-searching",
+      "before": {
+        "id": "my4cm35jbz9k13",
+        "results": 0
+      },
+      "selectedId": "my4cm35jbz9k13",
+      "detailOpen": true,
+      "searchText": "完全不匹配的关键词",
+      "visibleInList": false
+    },
+    {
+      "name": "shortcuts",
+      "miniCtrlN": {
+        "active": "BODY"
+      },
+      "miniCtrlF": {
+        "active": "BODY"
+      },
+      "collapsedCtrlF": {
+        "active": "BODY",
+        "sidebarStillCollapsed": true
+      },
+      "ctrlFAgain": {
+        "value": "已有"
+      },
+      "selInfo": {
+        "active": "",
+        "selectionLength": 0
+      },
+      "ctrlNWithListEditor": {
+        "active": "newListName",
+        "listEditorOpen": true
+      }
+    },
+    {
+      "name": "import",
+      "tasksBefore": 4,
+      "listsBefore": 2,
+      "imported": {
+        "tasks": 2,
+        "lists": 1
+      },
+      "modal": {
+        "visible": true,
+        "title": "导入数据",
+        "body": "导入会覆盖当前所有任务与列表，确定继续吗？"
+      },
+      "tasksNow": 2,
+      "listsNow": [
+        "导入的收件箱"
+      ],
+      "viewAfter": "list:l_custom",
+      "pageTitle": "任务",
+      "activeNav": 0,
+      "visibleCards": 0,
+      "theme": "green",
+      "selectedId": null
+    },
+    {
+      "name": "console-errors",
+      "errors": [
+        "Uncaught (in promise) Error: Error invoking remote method 'data:save': Error: EACCES: permission denied, open '/tmp/todo-audit-main-824646/data/data.json.tmp' 3 Uncaught (in promise) Error: Error invoking remote method 'data:save': Error: EACCES: permission denied, open '/tmp/todo-audit-main-824646/data/data.json.tmp' 0 file:///home/sanqiu/AgentWork/ToDoList/src/index.html"
+      ]
+    }
+  ]
+}

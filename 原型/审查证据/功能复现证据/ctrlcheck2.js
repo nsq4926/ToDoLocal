@@ -1,0 +1,40 @@
+'use strict';
+const fs = require('fs');
+const { app, BrowserWindow, dialog } = require('electron');
+const tmp = '/tmp/todolocal-audit/ud-ctrl2'; fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
+app.setPath('userData', tmp);
+dialog.showSaveDialog = async () => ({ canceled: true }); dialog.showOpenDialog = async () => ({ canceled: true });
+require('/home/sanqiu/AgentWork/ToDoList/src/main.js');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+process.on('uncaughtException', (e) => { console.log('ERR2 ' + e.message); app.exit(1); });
+app.whenReady().then(() => setTimeout(async () => {
+  const win = BrowserWindow.getAllWindows()[0]; const wc = win.webContents;
+  if (wc.isLoading()) await new Promise((r) => wc.once('did-finish-load', r));
+  await wait(1500); win.setContentSize(1280, 820); await wait(400);
+  const r = await wc.executeJavaScript(`(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const act = () => { const a = document.activeElement; return a.id || a.tagName; };
+    const press = async (key) => { document.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true })); await wait(120); return act(); };
+    const blurAll = async () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); await wait(60); };
+    const out = {};
+    await blurAll(); out.A_expanded_ctrlF = { before: act(), after: await press('f') };
+    await blurAll(); out.B_expanded_ctrlN = { before: act(), after: await press('n') };
+    $('addInput').blur(); $('appShell').classList.add('collapsed'); await wait(250); await blurAll();
+    out.C_collapsed_ctrlF = { before: act(), after: await press('f'), sidebarStillCollapsed: $('appShell').classList.contains('collapsed'), searchDisplay: getComputedStyle($('searchInput')).display };
+    $('appShell').classList.remove('collapsed');
+    // 折叠态下用鼠标点搜索图标（用户实际路径）能否展开
+    $('appShell').classList.add('collapsed'); await wait(250);
+    document.querySelector('.search-wrap').click(); await wait(200);
+    out.C2_collapsed_clickSearchIcon = { sidebarExpanded: !$('appShell').classList.contains('collapsed'), focus: act() };
+    $('appShell').classList.remove('collapsed');
+    setMiniMode(true); await wait(250); await blurAll();
+    out.D_mini_ctrlN = { before: act(), after: await press('n'), miniAddInputExists: !!$('miniAddInput') };
+    await blurAll(); out.D2_mini_ctrlF = { before: act(), after: await press('f') };
+    setMiniMode(false); await wait(250);
+    state = defaultState(); view = 'list:inbox'; renderAll(); await wait(100);
+    out.F_deleteKey_noSelection = (() => { selectedId = null; document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); return { modal: !$('modalMask').classList.contains('hidden'), tasks: state.tasks.length }; })();
+    return out;
+  })()`, true);
+  console.log('CTRL2 ' + JSON.stringify(r));
+  setTimeout(() => app.exit(0), 100);
+}, 1000));

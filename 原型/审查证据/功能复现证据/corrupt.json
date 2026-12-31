@@ -1,0 +1,72 @@
+{
+  "phase": "corrupt",
+  "tmpData": "/tmp/todo-audit-corrupt-820727",
+  "dataFile": "/tmp/todo-audit-corrupt-820727/data/data.json",
+  "electron": "45.3.2",
+  "platform": "linux",
+  "steps": [
+    {
+      "name": "boot-phase",
+      "beforeHead": "{\n  \"version\": 1,\n  \"settings\": {\n    \"theme\": \"blue\",\n    \"collapsed\": false,\n    \"sort\": \"manual\",\n    \"show",
+      "beforeLen": 2403,
+      "replaced": true,
+      "afterLen": 2402,
+      "afterInfo": {
+        "tasks": 4,
+        "titles": [
+          "欢迎使用 To Do 本地版",
+          "点击左侧圆圈即可完成任务",
+          "点击任务可添加步骤、提醒、截止日期和备注",
+          "今天已完成的示例任务"
+        ],
+        "theme": "blue",
+        "keys": [
+          "version",
+          "settings",
+          "lists",
+          "tasks"
+        ]
+      },
+      "renderer": {
+        "bootState": {
+          "tasks": 4,
+          "reminded": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "titles": [
+            "欢迎使用 To Do 本地版",
+            "点击左侧圆圈即可完成任务",
+            "点击任务可添加步骤、提醒、截止日期和备注",
+            "今天已完成的示例任务"
+          ],
+          "theme": "blue"
+        },
+        "atBoot": {
+          "view": "upcoming",
+          "pageTitle": "即将到期",
+          "smartNav": 4,
+          "listNav": 1,
+          "cards": 2
+        },
+        "sidebarToggleWorks": true,
+        "navErr": null,
+        "afterNav": {
+          "view": "list:inbox",
+          "pageTitle": "任务",
+          "cards": 3
+        },
+        "remindedAfter2s": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "pageErrors": []
+      },
+      "consoleErrors": []
+    }
+  ]
+}

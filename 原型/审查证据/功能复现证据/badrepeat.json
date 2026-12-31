@@ -1,0 +1,74 @@
+{
+  "phase": "badrepeat",
+  "tmpData": "/tmp/todo-audit-badrepeat-821077",
+  "dataFile": "/tmp/todo-audit-badrepeat-821077/data/data.json",
+  "electron": "45.3.2",
+  "platform": "linux",
+  "steps": [
+    {
+      "name": "boot-phase",
+      "beforeHead": "{\"version\":1,\"settings\":{},\"lists\":[{\"id\":\"inbox\",\"name\":\"任务\",\"color\":\"#2563c9\",\"builtin\":true}],\"tasks\":[{\"id",
+      "beforeLen": 374,
+      "replaced": true,
+      "afterLen": 1839,
+      "afterInfo": {
+        "tasks": 3,
+        "titles": [
+          "来自新版本的任务",
+          "正常任务",
+          "已错过提醒的任务"
+        ],
+        "theme": "blue",
+        "keys": [
+          "version",
+          "settings",
+          "lists",
+          "tasks"
+        ]
+      },
+      "renderer": {
+        "bootState": {
+          "tasks": 3,
+          "reminded": [
+            false,
+            false,
+            false
+          ],
+          "titles": [
+            "来自新版本的任务",
+            "正常任务",
+            "已错过提醒的任务"
+          ],
+          "theme": "blue"
+        },
+        "atBoot": {
+          "view": "upcoming",
+          "pageTitle": "即将到期",
+          "smartNav": 4,
+          "listNav": 1,
+          "cards": 0
+        },
+        "sidebarToggleWorks": true,
+        "navErr": null,
+        "afterNav": {
+          "view": "list:inbox",
+          "pageTitle": "任务",
+          "cards": 0
+        },
+        "remindedAfter2s": [
+          false,
+          false,
+          false
+        ],
+        "pageErrors": [
+          "rej:Cannot read properties of undefined (reading 'label')",
+          "rej:Cannot read properties of undefined (reading 'label')"
+        ]
+      },
+      "consoleErrors": [
+        "Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'label') 3 Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'label') 400 file:///home/sanqiu/AgentWork/ToDoList/src/app.js",
+        "Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'label') 3 Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'label') 400 file:///home/sanqiu/AgentWork/ToDoList/src/app.js"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+# 代码度量原始数据（主会话独立采集，2026-12-26）
+# 采集方式：grep -nE / grep -cE，对 src/styles.css、src/index.html、src/app.js
+
+## styles.css 过渡属性分布（transition 的首属性，按出现次数）
+background 8 | box-shadow 6 | width 3 | transform 3 | min-width 2 | color 2 | opacity 1 | left 1 | flex-basis 1 | border-color 1
+
+## 触发布局（非合成层）的过渡
+styles.css:28   .titlebar-side      transition: width .18s, min-width .18s
+styles.css:44   .sidebar           transition: width .18s, min-width .18s
+styles.css:191  .detail            transition: flex-basis .18s, width .18s
+styles.css:377  .st-toggle .st-knob transition: left .16s
+
+## 常驻 will-change
+styles.css:418  .task-item, .list-item, .step-item, .task-step { will-change: transform; }
+
+## prefers-reduced-motion 出现次数
+styles.css 0 | app.js 0
+
+## focus-visible / tabindex 出现次数
+index.html 0 | app.js 0 | styles.css 0
+
+## 无障碍语义
+index.html: aria-/role= 1 处（仅 SVG sprite 的 aria-hidden）；<label 或 aria-label 0 处；<main/<nav/<aside/<header 共 6 处
+
+## 同一选择器在 styles.css 中被定义/覆盖的次数（行首匹配）
+.task-item 20 | .ed-pop 18 | .btn 16 | .search-wrap 10 | .checkbox 9 | .nav-item 9 | .tb-btn 7 | .mini-task 6 | .add-box 5 | .st-select 5 | .pop-menu 4
+!important 2 处
+
+## 运行性能（Linux Electron 45.3.2 + Xvfb 软件渲染，10 条任务，604 个 DOM 节点）
+renderAll() 0.80 ms/次 | renderTasks() 0.51 ms/次
+
+## 文本对比度（列表视图 + 详情打开状态，每套主题 28 种去重文本样式；WCAG AA：正文 ≥4.5:1）
+主题     最低对比度  不达标处数  不达标位置
+blue     4.62:1      0
+purple   5.23:1      0
+green    4.34:1      1           任务卡「截止」副信息（12px）
+peach    3.56:1      3           新建列表 3.81 / 任务卡截止副信息 3.56 / 详情「截止日期」行 3.81
+pink     4.10:1      3           新建列表 4.43 / 任务卡截止副信息 4.10 / 详情「截止日期」行 4.43
+dark     4.80:1      0
+说明：蓝色主题正文 10.65:1、次要文字 5.41:1、主色文字 4.84:1；全站最小字号 12px。
+      暖色主题（peach/pink）的主色作为文字使用时对比度不足，绿色主题有一处副信息不达标。
+
+## 点击目标（小于 24×24 CSS px 的目标，WCAG 2.2 AA 2.5.8）
+列表视图（未展开步骤，44 个去重目标）   1 个：步骤删除按钮 22×22
+卡片内步骤展开后（37 个）              1 个：步骤删除按钮 20×20
+迷你面板清单页 380 宽（15 个）          0 个
+迷你面板详情页 380 宽（24 个）          3 个：步骤复选框 16×16、删除步骤 20×20、工作区移除 20×20
+侧栏折叠后导航项 46×38 | 菜单项高 34px
+
+## 迷你面板视口校验
+27/28/29 号截图的 innerWidth×innerHeight = 380×620（真实迷你面板尺寸）
+
+## 迷你面板状态图校验
+基线动画逐帧/m-01…m-04-mini-*.png：拍摄时 miniMode=true、body.mini-mode 存在、appShell 隐藏、innerWidth=380
+（早期版本误在大面板模式下缩窗拍摄，已重拍；现版本四张图内容各不相同）
+
+## 截图清单
+基线截图/ 共 40 张（含 16b–16e 日期/提醒选择器与展开日历、31-theme-* 六套主题详情态）
+基线动画逐帧/anim/ 共 17 段逐帧序列

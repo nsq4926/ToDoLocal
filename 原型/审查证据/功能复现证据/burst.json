@@ -1,0 +1,72 @@
+{
+  "phase": "burst",
+  "tmpData": "/tmp/todo-audit-burst-820531",
+  "dataFile": "/tmp/todo-audit-burst-820531/data/data.json",
+  "electron": "45.3.2",
+  "platform": "linux",
+  "steps": [
+    {
+      "name": "boot-phase",
+      "beforeHead": "{\n  \"version\": 1,\n  \"settings\": {\n    \"theme\": \"blue\",\n    \"collapsed\": false,\n    \"sort\": \"manual\",\n    \"show",
+      "beforeLen": 2372,
+      "replaced": true,
+      "afterLen": 2371,
+      "afterInfo": {
+        "tasks": 4,
+        "titles": [
+          "一天前错过的提醒",
+          "五小时前错过的提醒",
+          "五十小时前错过的提醒",
+          "三天后的提醒"
+        ],
+        "theme": "blue",
+        "keys": [
+          "version",
+          "settings",
+          "lists",
+          "tasks"
+        ]
+      },
+      "renderer": {
+        "bootState": {
+          "tasks": 4,
+          "reminded": [
+            true,
+            true,
+            true,
+            false
+          ],
+          "titles": [
+            "一天前错过的提醒",
+            "五小时前错过的提醒",
+            "五十小时前错过的提醒",
+            "三天后的提醒"
+          ],
+          "theme": "blue"
+        },
+        "atBoot": {
+          "view": "upcoming",
+          "pageTitle": "即将到期",
+          "smartNav": 4,
+          "listNav": 1,
+          "cards": 4
+        },
+        "sidebarToggleWorks": true,
+        "navErr": null,
+        "afterNav": {
+          "view": "list:inbox",
+          "pageTitle": "任务",
+          "cards": 4
+        },
+        "remindedAfter2s": [
+          true,
+          true,
+          true,
+          false
+        ],
+        "pageErrors": []
+      },
+      "consoleErrors": []
+    }
+  ]
+}
