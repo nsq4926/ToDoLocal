@@ -15,6 +15,7 @@
 - **自动生成**：添加任务时只要设置了截止日期，就自动按设置 · 行为的「默认提醒」生成提醒（按默认截止时间计算，永不生成已过去的时间）；主添加栏、迷你添加栏与快速识别添加均生效。
 - **可主动删除**：在添加预览中点击提醒芯片的 ×，或在提醒面板点击「不提醒」后，本次添加不再自动生成提醒；任务创建后在详情 / 迷你详情中删除提醒也保持删除状态。添加完成后下一条任务重新按默认提醒自动生成。
 - **设置调整**：移除「添加截止日期时默认提醒」开关（行为改为默认始终自动），并在「默认时间」说明中提示自动提醒规则。
+- **取消启动脚本**：绿色版不再附带 `启动.bat`，解压后直接运行 `ToDoLocal.exe` 即可；如个别机器仍遇到 Chromium 沙箱提示，可用 `ToDoLocal.exe --no-sandbox` 或为 exe 创建带该参数的快捷方式启动。
 - **验收**：真实 Electron 验收 **143 项**全部通过（更新快速添加断言并新增主 / 迷你添加栏自动默认提醒与主动删除用例）。
 
 ### v2.0.2 · 2026-12-31
@@ -291,7 +292,7 @@
 - **Excel 超链接写法**与 Excel 自身一致（`file:///` + 反斜杠、中文不转义，仅转义空格与 `#?%&`），修复此前全量百分号编码导致 Excel 按 ANSI 解码出现「找不到文件」。
 - **图标统一**：`build/gen_icon.py` 一次性生成 `build/icon.ico` 与 `src/icon.ico`（16–256 共 7 帧同源），窗口 / 任务栏 / 托盘共用，修复此前的「图标不一致」。
 - **托盘与再次启动**：关闭窗口 = 隐藏到托盘；单实例锁不可靠时用 `ToDoLocal-Data/instance.pid` 复核，残留 PID 不再阻塞启动；第二次启动通过 `wake.flag` 唤起已有窗口；托盘不可用时关闭窗口即直接退出以免失联；托盘图标改用 64×64 PNG 并尝试写入 `IsPromoted=1` 使其常驻可见，托盘菜单新增「在任务栏显示托盘图标…」直达系统设置。
-- **双击启动**：本机 Electron 45 的 Chromium 沙箱无法初始化，启动时自动追加 `--no-sandbox`，并以用户环境变量 `ELECTRON_DISABLE_SANDBOX=1` 兜底；绿色版内置「启动.bat」（失败自动重试）与桌面快捷方式（参数带 `--no-sandbox`）。修复 `requestSingleInstanceLock()` 在 userData 目录不存在时导致进程直接崩溃（表现为双击无反应）的问题。
+- **双击启动**：本机 Electron 45 的 Chromium 沙箱无法初始化，启动时自动追加 `--no-sandbox`，并以用户环境变量 `ELECTRON_DISABLE_SANDBOX=1` 兜底。修复 `requestSingleInstanceLock()` 在 userData 目录不存在时导致进程直接崩溃（表现为双击无反应）的问题。
 - **启动提速与诊断**：`launch.log` 从主进程第一行开始记录（版本 / argv / 页面加载失败 / 渲染进程退出 / 未捕获异常）；启动耗时约 180ms（boot → 界面就绪），冷启动主要耗时在 Windows Defender 扫描约 238MB 的 exe；检测到 `ELECTRON_RUN_AS_NODE` 时以干净环境重启自身。
 - **验收**：`tools/verify.js` 由 29 项扩充到 34 项，覆盖工作区编辑区 / 空状态 / 移除、导出 Excel 数据与落盘、图标同源多尺寸断言。
 
@@ -405,14 +406,14 @@ node tools/check-contrast.js    # 680 项断言：4 主题色 × 5 强调色对�
 
 双击后没有窗口时，先看 `<软件目录>/ToDoLocal-Data/launch.log`：它在主进程第一行就开始写，记录每次启动的版本、`argv`、`runAsNode`、页面加载失败、渲染进程退出与未捕获异常。
 
-- **日志为空 = JS 根本没执行**：Chromium 在加载 app 之前就退出了。本机实测为 GPU / 渲染子进程创建被系统拒绝（日志中会出现 `子进程退出 type=GPU reason=launch-failed`）。用带 `--no-sandbox` 的入口启动即可：绿色版目录内的 `启动.bat`、`ToDoLocal 启动.lnk`，或桌面上的 `ToDoLocal` 快捷方式（参数已带 `--no-sandbox`）。
+- **日志为空 = JS 根本没执行**：Chromium 在加载 app 之前就退出了。本机实测为 GPU / 渲染子进程创建被系统拒绝（日志中会出现 `子进程退出 type=GPU reason=launch-failed`）。用带 `--no-sandbox` 参数的入口启动即可：在命令提示符中进入软件目录执行 `ToDoLocal.exe --no-sandbox`，或为 `ToDoLocal.exe` 创建带该参数的快捷方式。
 - 应用自身也会在启动时追加 `--no-sandbox`（设置环境变量 `TODOLOCAL_KEEP_SANDBOX=1` 可关闭），因此只要 Chromium 能起来，后续子进程就不会再被拦。取舍说明：Chromium 沙箱默认关闭是为兼容部分机器；应用以严格 CSP、`contextIsolation: true`、禁用 Node 集成、仅加载本地文件、拦截全部外部请求与导入数据净化作为补偿。
 - 托盘图标常驻（Windows 11 `IsPromoted`）与任务栏应用身份会写入当前用户注册表 `HKCU`（如 `HKCU\Control Panel\NotifyIconSettings`），不写入系统级目录 `HKLM`。
 - 日志里出现「已有实例在运行（pid=…）」但任务管理器里没有 `ToDoLocal.exe`：1.2.0 起用 `<软件目录>/ToDoLocal-Data/instance.pid` 复核，只有该 PID 仍存活才会阻止启动，残留的 PID 文件不会阻塞。
 - 已有实例常驻托盘时，再次启动不会新开窗口，而是唤起原窗口（日志记录「检测到重复启动」）；点窗口右上角 × 默认隐藏到托盘（可在设置 → 行为中改为直接退出），要真正退出也可用托盘右键菜单「退出」。
 - 关闭窗口后托盘图标消失或找不到时：再次启动会通过 `ToDoLocal-Data/wake.flag` 请求已有实例把窗口显示出来（日志记录「收到唤醒请求」）；若托盘创建失败，关闭窗口将直接退出而不是隐藏，避免应用失联。
 - 往工作区拖入文件没反应时：先确认软件不是「以管理员身份运行」。Windows 会拦截从普通资源管理器到提权窗口的拖放（UIPI），此时详情面板工作区下方会显示提示，改用「添加文件…」即可；拖放过程会写进 `launch.log`（`[ui] dragover/drop …`），便于排查。
-- 双击 `ToDoLocal.exe` 没反应：本机 Electron 45 的 Chromium 沙箱无法初始化（连最小的 Electron 示例都起不来），必须在命令行带 `--no-sandbox`。软件已把用户环境变量 `ELECTRON_DISABLE_SANDBOX=1` 作为兜底（设置后需重启资源管理器或注销一次才生效），`启动.bat` 与桌面快捷方式也会显式带上该参数。取消兜底：`setx ELECTRON_DISABLE_SANDBOX ""`。
+- 双击 `ToDoLocal.exe` 没反应：个别机器上 Electron 45 的 Chromium 沙箱无法初始化（连最小的 Electron 示例都起不来），此时需带 `--no-sandbox` 启动：命令行执行 `ToDoLocal.exe --no-sandbox`，或为 exe 创建带该参数的快捷方式。应用自身也会在启动时追加 `--no-sandbox`（`TODOLOCAL_KEEP_SANDBOX=1` 可关闭），并支持用户环境变量 `ELECTRON_DISABLE_SANDBOX=1` 作为兜底（设置后需重启资源管理器或注销一次才生效）。取消兜底：`setx ELECTRON_DISABLE_SANDBOX ""`。
 - 点 × 后窗口消失但进程还在（常驻托盘）：Windows 11 默认把新的托盘图标收进任务栏右下角的「^」溢出区。应用启动后会尝试把本程序的托盘图标登记为常驻显示；若仍看不到，请到「设置 → 个性化 → 任务栏 → 其他系统托盘图标」中把 To Do 打开即可常驻可见。
 - 从注入了 `ELECTRON_RUN_AS_NODE=1` 的终端 / IDE 启动时，应用会自动以干净环境重启自身。
 
